@@ -18,6 +18,17 @@ describe('booking mail presentation', () => {
   for (const value of ['GBP 100.00', '2030-01-01', '2030-01-03', 'TEST-123']) { expect(m.html).toContain(value); expect(m.text).toContain(value); }
   expect(m.html).toContain('&lt;img src=x&gt;'); expect(m.html).not.toContain('<img src=x>');
  });
+ it('adds break opportunities without truncating references or breaking escaping and Unicode', async () => {
+  vi.stubEnv('BOOKING_TRANSACTIONAL_EMAILS', 'true'); vi.stubEnv('STRIPE_MODE', 'live');
+  const reference = 'REF-' + 'X'.repeat(64) + '<>&"\'😀';
+  const h = fixture({ booking: { channelCode: 'booking_engine', confirmationNumber: reference } });
+  await h.listener.confirmed(event);
+  const m = h.send.mock.calls[0][0];
+  expect(m.text).toContain(`Confirmation: ${reference}`);
+  expect(m.html).toContain('<wbr>');
+  expect(m.html.replaceAll('<wbr>', '')).toContain('REF-' + 'X'.repeat(64) + '&lt;&gt;&amp;&quot;&#39;😀');
+  expect(m.html).not.toContain('�');
+ });
  it('preserves staging and unpaid hold notices and does not send created mail without a hold', async () => {
   vi.stubEnv('BOOKING_TRANSACTIONAL_EMAILS', 'true'); vi.stubEnv('STRIPE_MODE', 'mock');
   const noHold = fixture(); await noHold.listener.created(event); expect(noHold.send).not.toHaveBeenCalled();
