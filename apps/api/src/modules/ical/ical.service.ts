@@ -482,8 +482,9 @@ export class IcalService {
 
   private exportUrlForToken(token: string): string {
     const base = (
-      this.config.get<string>('PUBLIC_API_BASE_URL') ??
-      this.config.get<string>('API_BASE_URL') ??
+      this.config.get<string>('ICAL_EXPORT_BASE_URL')?.trim() ||
+      this.config.get<string>('PUBLIC_API_BASE_URL') ||
+      this.config.get<string>('API_BASE_URL') ||
       ''
     ).replace(/\/$/, '');
     return `${base}/ical/export.ics?token=${encodeURIComponent(token)}`;

@@ -76,7 +76,14 @@ describe('IcalService', () => {
     await expect(service.findById(FEED_ID, OTHER_PROPERTY_ID)).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('creates an export feed with a signed URL and stores only the token hash', async () => {
+  it.each([
+    [undefined, 'https://api.example.com'],
+    ['', 'https://api.example.com'],
+    ['   ', 'https://api.example.com'],
+    [' https://ical.example.com/api/v1/ ', 'https://ical.example.com/api/v1'],
+  ])('creates a signed export using base override %s and stores only the token hash', async (override, expectedBase) => {
+    const originalGet = cfg.get.getMockImplementation()!;
+    cfg.get.mockImplementation(key => key === 'ICAL_EXPORT_BASE_URL' ? override : originalGet(key));
     const feed = {
       id: FEED_ID,
       propertyId: PROPERTY_ID,
@@ -133,7 +140,9 @@ describe('IcalService', () => {
       name: 'Vrbo export',
     });
 
-    expect(result.exportUrl).toMatch(/^https:\/\/api\.example\.com\/ical\/export\.ics\?token=/);
+    expect(result.exportUrl?.split('?')[0]).toBe(`${expectedBase}/ical/export.ics`);
+    const url = new URL(result.exportUrl!);
+    expect(createHash('sha256').update(url.searchParams.get('token')!).digest('hex')).toBe(storedTokenHash);
     expect(result.feed).not.toHaveProperty('tokenHash');
     expect(storedTokenHash).toMatch(/^[a-f0-9]{64}$/);
     expect(auditValues).toHaveBeenCalledWith(expect.objectContaining({
