@@ -229,6 +229,33 @@ export class DepositService {
     return updated;
   }
 
+  /** Return only the part of a captured Stripe advance above the cancellation fee.
+   * Stripe's verified refund handler reduces the held liability before this returns.
+   */
+  async refundDepositPartially(id: string, propertyId: string, amount: string) {
+    const entry = await this.findById(id, propertyId);
+    const refund = new Decimal(amount);
+    if (entry.status !== 'held' || !entry.isRefundable || !refund.greaterThan(0)
+      || !refund.lessThan(entry.amount) || !refund.equals(refund.toFixed(2))) {
+      throw new BadRequestException('Invalid partial deposit refund');
+    }
+    if (!entry.paymentId || !this.paymentService) throw new BadRequestException('Partial deposit refund is unavailable');
+    const [receipt] = await this.db.select().from(payments).where(and(eq(payments.id, entry.paymentId), eq(payments.propertyId, propertyId)));
+    if (!receipt || receipt.gatewayProvider !== 'stripe' || !receipt.gatewayTransactionId
+      || !['captured', 'settled', 'partially_refunded'].includes(receipt.status)) {
+      throw new BadRequestException('Partial deposit refund requires a captured Stripe payment');
+    }
+    const result = await this.paymentService.refundPayment(receipt.id, propertyId, refund.toFixed(2), {
+      idempotencyKey: `deposit_partial_${entry.id}_${refund.toFixed(2)}`,
+    });
+    if (result.status !== 'captured') throw new BadRequestException('Partial refund awaits provider settlement');
+    const remaining = await this.findById(id, propertyId);
+    if (remaining.status !== 'held' || !new Decimal(remaining.amount).equals(new Decimal(entry.amount).minus(refund))) {
+      throw new BadRequestException('Partial refund requires deposit reconciliation');
+    }
+    return remaining;
+  }
+
   /**
    * Forfeit a held deposit (non-refundable cancel / no-show), recognizing it as
    * earned revenue (KB 10.4).
