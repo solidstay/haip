@@ -27,6 +27,17 @@ export const websiteMediaSchema = z.object({ properties: z.array(z.object({
 export type WebsitePage = z.infer<typeof websitePageSchema>;
 export type WebsiteContent = WebsitePage['draft'];
 export type WebsiteMedia = z.infer<typeof websiteMediaSchema>;
+const legalContent = z.object({
+  title: z.string(), introduction: z.string(),
+  sections: z.array(z.object({ heading: z.string(), paragraphs: z.array(z.string()) })),
+});
+export const legalNoticeSchema = z.object({
+  id: z.enum(['terms','privacy']), label: z.string(), revision: z.number().int(), publishedRevision: z.number().int().nullable(),
+  draft: legalContent, published: legalContent.nullable(), updatedAt: z.string().nullable(), publishedAt: z.string().nullable(),
+});
+export const legalNoticesSchema = z.object({ notices: z.array(legalNoticeSchema) });
+export type LegalNotice = z.infer<typeof legalNoticeSchema>;
+export type LegalContent = LegalNotice['draft'];
 export class WebsiteRequestError extends Error { constructor(readonly status: number) { super('Website request failed'); } }
 export async function websiteRequest<T>(path: string, schema: z.ZodType<T>, method = 'GET', body?: unknown): Promise<T> {
   const base = websiteApiUrl();

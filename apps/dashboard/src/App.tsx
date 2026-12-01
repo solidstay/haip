@@ -13,6 +13,7 @@ const Properties = lazy(() => import('./pages/Properties'));
 const Staff = lazy(() => import('./pages/Staff'));
 const AdminFeatures = lazy(() => import('./pages/AdminFeatures'));
 const WebsitePages = lazy(() => import('./pages/WebsitePages'));
+const LegalNotices = lazy(() => import('./pages/LegalNotices'));
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const FrontDesk = lazy(() => import('./pages/FrontDesk'));
@@ -51,6 +52,7 @@ export default function App() {
         <Route path="/admin/staff" element={<Staff />} />
         <Route path="/admin/features" element={<AdminFeatures />} />
         <Route path="/admin/website/pages/:pageId?" element={<WebsitePages />} />
+        <Route path="/admin/website/legal/:noticeId?" element={<LegalNotices />} />
         <Route path="*" element={<Navigate to="/admin/features" replace />} />
       </Routes>
     </Suspense></ErrorBoundary></AdminLayout>
