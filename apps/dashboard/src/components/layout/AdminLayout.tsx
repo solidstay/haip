@@ -20,6 +20,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <NavLink to="/admin/features" className={({ isActive }) => `inline-flex min-h-[48px] items-center border-b-2 text-sm font-medium ${isActive ? 'border-telivity-teal text-telivity-navy' : 'border-transparent text-telivity-slate'}`}>{t('adminFeatures.title')}</NavLink>
       <NavLink to="/admin/staff" className={({ isActive }) => `inline-flex min-h-[48px] items-center border-b-2 text-sm font-medium ${isActive ? 'border-telivity-teal text-telivity-navy' : 'border-transparent text-telivity-slate'}`}>Staff access</NavLink>
       {websiteApiUrl() && <NavLink to="/admin/website/pages" className={({ isActive }) => `inline-flex min-h-[48px] items-center border-b-2 text-sm font-medium ${isActive ? 'border-telivity-teal text-telivity-navy' : 'border-transparent text-telivity-slate'}`}>{t('websitePages.title', { defaultValue: 'Website pages' })}</NavLink>}
+      {websiteApiUrl() && <NavLink to="/admin/website/legal" className={({ isActive }) => `inline-flex min-h-[48px] items-center border-b-2 text-sm font-medium ${isActive ? 'border-telivity-teal text-telivity-navy' : 'border-transparent text-telivity-slate'}`}>{t('legalNotices.title', { defaultValue: 'Legal notices' })}</NavLink>}
     </nav>}
     <main className="mx-auto max-w-5xl p-4 sm:p-8">{children}</main>
   </div>;
