@@ -5,6 +5,7 @@ import { DRIZZLE } from '../../database/database.module';
 import { DepositService } from './deposit.service';
 import { FolioService } from '../folio/folio.service';
 import type { CancellationEvaluation, DepositAction } from '../policy/policy.service';
+import Decimal from 'decimal.js';
 
 export interface SettlementResult {
   penaltyPosted: boolean;
@@ -82,6 +83,7 @@ export class DepositSettlementService {
       reservationId,
       propertyId,
       evaluation.depositAction,
+      evaluation,
     );
 
     let penaltyPosted = false;
@@ -129,9 +131,16 @@ export class DepositSettlementService {
     reservationId: string,
     propertyId: string,
     depositAction: DepositAction,
+    evaluation?: CancellationEvaluation,
   ) {
     const held = await this.listHeldDeposits(reservationId, propertyId);
     const results: Array<{ id: string; status: string; amount: string }> = [];
+    // A refundable advance can exceed a late cancellation's first-night or
+    // percentage penalty. Return the excess before recognizing the retained part.
+    const capToPenalty = depositAction === 'forfeit'
+      && evaluation?.depositHandling === 'refund_if_refundable'
+      && ['first_night', 'percentage', 'none'].includes(evaluation.penaltyType);
+    let remainingPenalty = new Decimal(evaluation?.penaltyAmount ?? 0);
 
     for (const entry of held) {
       let updated;
@@ -142,8 +151,19 @@ export class DepositSettlementService {
           // Non-refundable deposits cannot take the refund path — forfeit instead.
           updated = await this.depositService.forfeitDeposit(entry.id, propertyId);
         }
+      } else if (capToPenalty && entry.isRefundable) {
+        const heldAmount = new Decimal(entry.amount);
+        const retained = Decimal.min(heldAmount, Decimal.max(remainingPenalty, 0));
+        remainingPenalty = Decimal.max(remainingPenalty.minus(retained), 0);
+        const returned = heldAmount.minus(retained);
+        if (returned.equals(heldAmount)) updated = await this.depositService.refundDeposit(entry.id, propertyId);
+        else {
+          if (returned.greaterThan(0)) await this.depositService.refundDepositPartially(entry.id, propertyId, returned.toFixed(2));
+          updated = await this.depositService.forfeitDeposit(entry.id, propertyId);
+        }
       } else {
         updated = await this.depositService.forfeitDeposit(entry.id, propertyId);
+        remainingPenalty = Decimal.max(remainingPenalty.minus(entry.amount), 0);
       }
       results.push({ id: updated.id, status: updated.status, amount: updated.amount });
     }

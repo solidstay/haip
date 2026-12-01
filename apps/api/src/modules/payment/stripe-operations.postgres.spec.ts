@@ -25,6 +25,7 @@ import { AncillaryService } from '../ancillary/ancillary.service';
 import { PolicyService } from '../policy/policy.service';
 import { GuestService } from '../guest/guest.service';
 import { DepositService } from '../accounting/deposit.service';
+import { DepositSettlementService } from '../accounting/deposit-settlement.service';
 
 const url = process.env['DATABASE_URL'];
 const suite = process.env['STRIPE_OPERATIONS_LIVE_PG'] === '1' && url ? describe : describe.skip;
@@ -48,8 +49,9 @@ suite('Stripe operations against real PostgreSQL (synthetic fixtures, simulated 
   const checkout = new StripeCheckoutService(db, config, folio, refunds);
   const invoices = new StripeInvoiceService(db, config, folio, events, refunds);
 
-  const deposits = new DepositService(db, webhook as any, folio);
   const payment = new PaymentService(db, folio, {} as any, webhook as any, config, {} as any, refunds);
+  const deposits = new DepositService(db, webhook as any, folio, payment);
+  const settlement = new DepositSettlementService(db, deposits, folio);
   const engine = new BookingEngineService(db, {} as any, {} as any, reservation, availability, rates, tax,
     new GuestService(db), folio, payment, deposits, new BookingEngineConfigService(db, config), config,
     ancillary, policy, checkout, events);
@@ -213,9 +215,35 @@ suite('Stripe operations against real PostgreSQL (synthetic fixtures, simulated 
     await Promise.all([events.process(event(), (tx, emit) => refunds.handleRefund(remote, tx, emit)), events.process(event(), (tx, emit) => refunds.handleRefund(remote, tx, emit))]);
     const [parent] = await db.select().from(payments).where(eq(payments.id, id));
     const [bill] = await db.select().from(folios).where(eq(folios.id, parent!.folioId!)); expect(bill!.totalPayments).toBe('40.00');
+    const partialEntries = await db.select().from(depositLedgerEntries).where(eq(depositLedgerEntries.propertyId, propertyId));
+    expect(partialEntries.find(entry => entry.status === 'held')?.amount).toBe('40.00');
+    expect(partialEntries.find(entry => entry.status === 'refunded')?.amount).toBe('60.00');
     const replay = await refunds.refund(id, propertyId, '60.00', 'partial_one'); expect(replay.id).toBe(a.id); expect(remoteRefunds.size).toBe(1);
     refundStatus = 'succeeded'; await refunds.refund(id, propertyId, '40.00', 'remaining');
-    const [entry] = await db.select().from(depositLedgerEntries).where(eq(depositLedgerEntries.propertyId, propertyId)); expect(entry!.status).toBe('refunded');
+    const finalEntries = await db.select().from(depositLedgerEntries).where(eq(depositLedgerEntries.propertyId, propertyId));
+    expect(finalEntries).toHaveLength(2);
+    expect(finalEntries.every(entry => entry.status === 'refunded')).toBe(true);
+    expect(finalEntries.reduce((sum, entry) => sum + Number(entry.amount), 0)).toBe(100);
+  });
+  it('returns the excess of a full advance over a late cancellation penalty', async () => {
+    const result = await engine.book(propertyId, request()); const { session } = await paid(result);
+    await events.process(event(), (tx, emit) => checkout.handleSession(session, tx, emit));
+    refundStatus = 'succeeded';
+    const settled = await settlement.settleFromEvaluation({
+      reservationId: result.reservationId, propertyId, currencyCode: 'GBP',
+      evaluation: { withinFreeWindow: false, penaltyAmount: '50.00', depositAction: 'forfeit',
+        depositHandling: 'refund_if_refundable', policyDescription: 'Half the stay', policyId: null,
+        policyCode: null, penaltyType: 'percentage' },
+    });
+    expect(settled.deposits).toEqual([expect.objectContaining({ amount: '50.00', status: 'forfeited' })]);
+    const entries = await db.select().from(depositLedgerEntries).where(eq(depositLedgerEntries.propertyId, propertyId));
+    expect(entries).toHaveLength(2);
+    expect(entries.find(entry => entry.status === 'refunded')?.amount).toBe('50.00');
+    expect(entries.find(entry => entry.status === 'forfeited')?.amount).toBe('50.00');
+    const [parent] = await db.select().from(payments).where(eq(payments.id, result.deposit.paymentId));
+    const [bill] = await db.select().from(folios).where(eq(folios.id, parent!.folioId!));
+    expect(bill!.totalPayments).toBe('50.00');
+    expect(remoteRefunds.size).toBe(1);
   });
   it('recovers a lost refund response and ignores stale notifications after success', async () => {
     const result = await engine.book(propertyId, request()); const { session } = await paid(result);

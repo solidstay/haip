@@ -12,6 +12,7 @@ describe('DepositSettlementService', () => {
   const mockDepositService = {
     applyDeposit: vi.fn(),
     refundDeposit: vi.fn(),
+    refundDepositPartially: vi.fn(),
     forfeitDeposit: vi.fn(),
   };
 
@@ -135,5 +136,38 @@ describe('DepositSettlementService', () => {
       }),
     );
     expect(result.deposits[0]!.status).toBe('forfeited');
+  });
+
+  it('refunds the excess of a full advance over the first-night penalty', async () => {
+    db.select.mockReturnValueOnce(selectChain([
+      { id: 'dep-full', amount: '110.00', status: 'held', isRefundable: true },
+    ])).mockReturnValueOnce(selectChain([{ id: 'folio-001', type: 'guest' }]));
+    mockDepositService.refundDepositPartially.mockResolvedValue({ id: 'dep-full', amount: '55.00', status: 'held' });
+    mockDepositService.forfeitDeposit.mockResolvedValue({ id: 'dep-full', amount: '55.00', status: 'forfeited' });
+    const result = await service.settleFromEvaluation({
+      reservationId: 'res-001', propertyId: 'prop-001', currencyCode: 'GBP',
+      evaluation: { withinFreeWindow: false, penaltyAmount: '55.00', depositAction: 'forfeit',
+        depositHandling: 'refund_if_refundable', policyDescription: 'First night',
+        policyId: 'policy-1', policyCode: 'FLEX-48', penaltyType: 'first_night' },
+    });
+    expect(mockDepositService.refundDepositPartially).toHaveBeenCalledWith('dep-full', 'prop-001', '55.00');
+    expect(mockDepositService.forfeitDeposit).toHaveBeenCalledWith('dep-full', 'prop-001');
+    expect(result.deposits[0]).toMatchObject({ amount: '55.00', status: 'forfeited' });
+    expect(mockFolioService.postCharge).toHaveBeenCalledWith('folio-001', expect.objectContaining({ amount: '55.00' }));
+  });
+
+  it('does not recognize the retained amount before a partial refund settles', async () => {
+    db.select.mockReturnValueOnce(selectChain([
+      { id: 'dep-full', amount: '110.00', status: 'held', isRefundable: true },
+    ]));
+    mockDepositService.refundDepositPartially.mockRejectedValue(new Error('Provider refund pending'));
+    await expect(service.settleFromEvaluation({
+      reservationId: 'res-001', propertyId: 'prop-001', currencyCode: 'GBP',
+      evaluation: { withinFreeWindow: false, penaltyAmount: '55.00', depositAction: 'forfeit',
+        depositHandling: 'refund_if_refundable', policyDescription: 'First night',
+        policyId: 'policy-1', policyCode: 'FLEX-48', penaltyType: 'first_night' },
+    })).rejects.toThrow('Provider refund pending');
+    expect(mockDepositService.forfeitDeposit).not.toHaveBeenCalled();
+    expect(mockFolioService.postCharge).not.toHaveBeenCalled();
   });
 });

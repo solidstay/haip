@@ -180,6 +180,16 @@ describe('PolicyService', () => {
       expect(result.depositAction).toBe('forfeit');
     });
 
+    it('uses the accepted first-night room price when nightly rates differ', async () => {
+      mockRatePlanWithPolicy(flexiblePolicy);
+      const result = await service.evaluateCancellation({
+        propertyId: 'prop-001', ratePlanId: 'rate-001', arrivalDate: '2027-01-20',
+        totalAmount: '300.00', nights: 3, firstNightAmount: '80.00',
+        now: new Date('2027-01-20T14:00:00Z'),
+      });
+      expect(result.penaltyAmount).toBe('80.00');
+    });
+
     it('percentage penalty outside window', async () => {
       mockRatePlanWithPolicy(percentagePolicy);
       const result = await service.evaluateCancellation({

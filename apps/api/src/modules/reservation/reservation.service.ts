@@ -5,6 +5,7 @@ import {
   BadRequestException,
   ConflictException,
   forwardRef,
+  Logger,
 } from '@nestjs/common';
 import { eq, and, sql, gte, lte, inArray, isNull } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -54,6 +55,7 @@ export type ReservationAmendmentResult = {
 
 @Injectable()
 export class ReservationService {
+  private readonly logger = new Logger(ReservationService.name);
   constructor(
     @Inject(DRIZZLE) private readonly db: any,
     private readonly availabilityService: AvailabilityService,
@@ -413,12 +415,16 @@ export class ReservationService {
       ReturnType<DepositSettlementService['settleFromEvaluation']>
     > | null = null;
     try {
+      const firstNight = reservation.acceptedPricingSnapshot?.nights?.find(
+        (night: AcceptedPricingSnapshot['nights'][number]) => night.date === reservation.arrivalDate,
+      );
       const evaluation = await this.policyService.evaluateCancellation({
         propertyId,
         ratePlanId: reservation.ratePlanId,
         arrivalDate: reservation.arrivalDate,
         totalAmount: reservation.totalAmount,
         nights: reservation.nights ?? 1,
+        ...(firstNight ? { firstNightAmount: new Decimal(firstNight.roomAmount).plus(firstNight.taxAmount).toFixed(2) } : {}),
       });
       settlement = await this.depositSettlementService.settleFromEvaluation({
         reservationId: updated.id,
@@ -428,7 +434,8 @@ export class ReservationService {
         penaltyDescription: 'Cancellation penalty',
       });
     } catch {
-      // Settlement failure must not undo the cancel status claim.
+      // The room stays cancelled; held money must be reconciled by an operator.
+      this.logger.error({ event: 'cancellation_settlement_failed', reservationId: updated.id, propertyId });
     }
 
     // Emit reservation.cancelled so channel manager / ARI can push updated availability.
@@ -451,6 +458,7 @@ export class ReservationService {
     return {
       ...updated,
       cancellationSettlement: settlement,
+      settlementPending: settlement === null,
     };
   }
 

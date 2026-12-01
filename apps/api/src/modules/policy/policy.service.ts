@@ -23,6 +23,7 @@ export interface CancellationEvaluation {
   policyId: string | null;
   policyCode: string | null;
   penaltyType: string;
+  depositHandling?: string;
 }
 
 export interface EvaluateCancellationInput {
@@ -31,6 +32,8 @@ export interface EvaluateCancellationInput {
   arrivalDate: string;
   totalAmount: string | number;
   nights: number;
+  /** Accepted first-night room and room-tax amount, when the booking has a pricing snapshot. */
+  firstNightAmount?: string;
   now?: Date;
 }
 
@@ -249,7 +252,9 @@ export class PolicyService {
           break;
         case 'first_night': {
           const n = nights > 0 ? nights : 1;
-          penaltyAmount = totalDec.div(n);
+          penaltyAmount = input.firstNightAmount === undefined
+            ? totalDec.div(n)
+            : Decimal.min(new Decimal(input.firstNightAmount), totalDec);
           break;
         }
         case 'percentage': {
@@ -282,6 +287,7 @@ export class PolicyService {
       policyId: p.id,
       policyCode: 'code' in p ? (p.code as string | null) : null,
       penaltyType: p.penaltyType,
+      depositHandling: p.depositHandling,
     };
   }
 

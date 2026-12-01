@@ -80,6 +80,32 @@ export class StripeRefundService {
     return result;
   }
 
+  /** Keep the advance liability equal to funds still held after a verified refund. */
+  private async reconcileHeldDeposits(tx: any, parent: typeof payments.$inferSelect, refunded: Decimal, refundId: string, emit: StripeEmit) {
+    let remaining = refunded;
+    const held = await tx.select().from(depositLedgerEntries).where(and(eq(depositLedgerEntries.paymentId, parent.id),
+      eq(depositLedgerEntries.propertyId, parent.propertyId), eq(depositLedgerEntries.status, 'held'))).for('update');
+    for (const entry of held) {
+      if (!remaining.greaterThan(0)) break;
+      const current = new Decimal(entry.amount);
+      const returned = Decimal.min(current, remaining);
+      if (returned.equals(current)) {
+        await tx.update(depositLedgerEntries).set({ status: 'refunded', recognizedAt: new Date(), updatedAt: new Date() })
+          .where(and(eq(depositLedgerEntries.id, entry.id), eq(depositLedgerEntries.propertyId, parent.propertyId), eq(depositLedgerEntries.status, 'held')));
+        await emit('deposit.refunded', 'deposit', entry.id, { amount: entry.amount, status: 'refunded' }, parent.propertyId);
+      } else {
+        await tx.update(depositLedgerEntries).set({ amount: current.minus(returned).toFixed(2), updatedAt: new Date() })
+          .where(and(eq(depositLedgerEntries.id, entry.id), eq(depositLedgerEntries.propertyId, parent.propertyId), eq(depositLedgerEntries.status, 'held')));
+        const [part] = await tx.insert(depositLedgerEntries).values({ propertyId: parent.propertyId,
+          reservationId: entry.reservationId, paymentId: parent.id, amount: returned.toFixed(2),
+          currencyCode: entry.currencyCode, status: 'refunded', isRefundable: entry.isRefundable,
+          recognizedAt: new Date(), notes: `Stripe refund ${refundId} of deposit ${entry.id}` }).returning();
+        await emit('deposit.refunded', 'deposit', part.id, { amount: part.amount, status: 'refunded' }, parent.propertyId);
+      }
+      remaining = remaining.minus(returned);
+    }
+  }
+
   async handleRefund(notification: Stripe.Refund, tx: any, emit: StripeEmit) {
     const claimId = notification.metadata?.['haip_refund_payment_id'];
     const propertyId = notification.metadata?.['haip_property_id'];
@@ -107,16 +133,7 @@ export class StripeRefundService {
       if (parent.folioId) await this.folioService.recalculateBalance(parent.folioId, propertyId, tx);
       await emit('payment.refunded', 'payment', claim.id, { folioId: parent.folioId, originalPaymentId: parent.id,
         refundAmount: new Decimal(claim.amount).abs().toFixed(2) }, propertyId);
-      // A full return of the linked advance also releases its liability exactly once.
-      const total = sumRefundChildren(children.filter((child: any) => ['captured', 'settled'].includes(child.status))).plus(new Decimal(claim.amount).abs());
-      const held = await tx.select().from(depositLedgerEntries).where(and(eq(depositLedgerEntries.paymentId, parent.id),
-        eq(depositLedgerEntries.propertyId, propertyId), eq(depositLedgerEntries.status, 'held'))).for('update');
-      for (const entry of held) {
-        if (!new Decimal(entry.amount).equals(parent.amount) || !total.equals(parent.amount)) continue;
-        await tx.update(depositLedgerEntries).set({ status: 'refunded', recognizedAt: new Date(), updatedAt: new Date() })
-          .where(and(eq(depositLedgerEntries.id, entry.id), eq(depositLedgerEntries.propertyId, propertyId), eq(depositLedgerEntries.status, 'held')));
-        await emit('deposit.refunded', 'deposit', entry.id, { amount: entry.amount, status: 'refunded' }, propertyId);
-      }
+      await this.reconcileHeldDeposits(tx, parent, new Decimal(claim.amount).abs(), refund.id, emit);
     }
   }
   private async handleExternalRefund(notification: Stripe.Refund, tx: any, emit: StripeEmit) {
@@ -143,15 +160,7 @@ export class StripeRefundService {
       gatewayAccountId: parent.gatewayAccountId ?? this.config.get<string>('STRIPE_ACCOUNT_ID'), gatewayTransactionId: refund.id, idempotencyKey: `stripe_external_refund:${refund.id}`, processedAt: new Date(), notes: 'Verified external Stripe refund' }).returning();
     if (parent.folioId) await this.folioService.recalculateBalance(parent.folioId, parent.propertyId, tx);
     await emit('payment.refunded', 'payment', child.id, { folioId: parent.folioId, originalPaymentId: parent.id, refundAmount: value.toFixed(2) }, parent.propertyId);
-    if (total.equals(parent.amount)) {
-      const held = await tx.select().from(depositLedgerEntries).where(and(eq(depositLedgerEntries.paymentId, parent.id), eq(depositLedgerEntries.propertyId, parent.propertyId), eq(depositLedgerEntries.status, 'held'))).for('update');
-      for (const entry of held) {
-        if (!new Decimal(entry.amount).equals(parent.amount)) continue;
-        await tx.update(depositLedgerEntries).set({ status: 'refunded', recognizedAt: new Date(), updatedAt: new Date() })
-          .where(and(eq(depositLedgerEntries.id, entry.id), eq(depositLedgerEntries.propertyId, parent.propertyId), eq(depositLedgerEntries.status, 'held')));
-        await emit('deposit.refunded', 'deposit', entry.id, { amount: entry.amount, status: 'refunded' }, parent.propertyId);
-      }
-    }
+    await this.reconcileHeldDeposits(tx, parent, value, refund.id, emit);
   }
   async reconcilePayment(intentId: string, tx: any, emit: StripeEmit) {
     const refunds = await this.client().refunds.list({ payment_intent: intentId, limit: 100 });
