@@ -43,7 +43,7 @@ describe('booking mail presentation', () => {
     expect(m.html).toContain('Tuesday, 1 January 2030');
     expect(m.html).toContain('3:00 pm');
     expect(m.html).toContain('11:00 am');
-    for (const value of ['GBP 100.00', 'TEST-123']) { expect(m.html).toContain(value); expect(m.text).toContain(value); }
+    for (const value of ['£100.00', 'TEST-123']) { expect(m.html).toContain(value); expect(m.text).toContain(value); }
     expect(m.html).toContain('&lt;img src=x&gt;'); expect(m.html).not.toContain('<img src=x>');
     expect(m.text).toContain('Your stay is confirmed.');
     expect(h.send.mock.calls[1][0].text).toContain('These dates are no longer reserved.');
@@ -79,5 +79,7 @@ describe('booking mail presentation', () => {
     expect(m.text).toContain('BST');
     expect(m.text).not.toContain('2030-07-01T12:00:00');
     expect(m.html).toContain('no real payment');
+    await manual.listener.cancelled(event);
+    expect(manual.send.mock.calls[1][0].text).not.toContain('Unpaid hold ends');
   });
 });

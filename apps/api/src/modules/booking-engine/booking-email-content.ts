@@ -61,6 +61,13 @@ function holdDeadline(value: Date, locale: string, timezone: string) {
   catch { return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(value).replace(/\u202f/g, ' '); }
 }
 
+function stayTotal(amount: string, currency: string, locale: string) {
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric)) return `${currency} ${amount}`;
+  try { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(numeric); }
+  catch { return `${currency} ${amount}`; }
+}
+
 /** Use only a public, secure property-owned image; never invent a fallback. */
 export function publicBookingImage(url: string | null | undefined) {
   if (!url) return null;
@@ -83,14 +90,19 @@ export function bookingEmailContent(input: {
   const locale = localeFor(property);
   const arrival = `${stayDate(stay.arrivalDate, locale)} · from ${localClock(property.checkInTime, locale)}`;
   const departure = `${stayDate(stay.departureDate, locale)} · by ${localClock(property.checkOutTime, locale)}`;
-  const total = `${stay.currencyCode} ${stay.totalAmount}`;
-  const deadline = stay.holdExpiresAt ? holdDeadline(new Date(stay.holdExpiresAt), locale, property.timezone) : null;
+  const total = stayTotal(stay.totalAmount, stay.currencyCode, locale);
+  const deadline = subject === 'Booking awaiting manual payment' && stay.holdExpiresAt
+    ? holdDeadline(new Date(stay.holdExpiresAt), locale, property.timezone) : null;
   const introduction = subject === 'Booking confirmed'
     ? 'Your stay is confirmed. Here are the details to keep handy.'
     : subject === 'Booking cancelled'
       ? 'Your stay has been cancelled. These dates are no longer reserved.'
       : subject === 'Booking awaiting manual payment'
         ? 'Your dates are held while you arrange payment. Please complete it before the time below.'
+        : subject === 'Payment recorded'
+          ? 'We have recorded a payment for this booking. Here are your stay details.'
+          : subject === 'Card authorization received'
+            ? 'Your card authorization has been recorded. Here are your stay details.'
         : 'Here is an update about your stay.';
   const image = publicBookingImage(input.imageUrl);
   const stagingLine = staging ? 'STAGING: test booking; no real payment.\n\n' : '';
