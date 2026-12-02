@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator';
@@ -23,4 +23,6 @@ export class StaffInvitationsController {
   access(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateStaffAccessDto, @CurrentUser() user: AuthUser, @AuditActorCtx() actor: AuditActor) { return this.staff.access(id, dto, user, actor); }
   @Post(':id/disable') @ApiOperation({ summary: 'Disable staff and revoke their sign-in sessions' })
   disable(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @AuditActorCtx() actor: AuditActor) { return this.staff.disable(id, user, actor); }
+  @Delete(':id') @ApiOperation({ summary: 'Delete a disabled managed staff account and its owned sign-in identity' })
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @AuditActorCtx() actor: AuditActor) { return this.staff.remove(id, user, actor); }
 }

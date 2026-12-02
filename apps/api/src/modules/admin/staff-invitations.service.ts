@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { users, properties, roles, userRoles, rolePermissions, auditLogs } from '@telivityhaip/database';
 import { STAFF_ROLES, ROLE_DEFAULT_PERMISSIONS, actorFields, type AuditActor } from '@telivityhaip/shared';
 import { DRIZZLE } from '../../database/database.module';
@@ -49,7 +49,7 @@ export class StaffInvitationsService {
     if (!user) throw new NotFoundException('Invited staff account not found');
     return user;
   }
-  private async audit(db: any, user: any, action: 'create' | 'update', description: string, actor: AuditActor) {
+  private async audit(db: any, user: any, action: 'create' | 'update' | 'delete', description: string, actor: AuditActor) {
     await db.insert(auditLogs).values({ propertyId: user.propertyId, entityType: 'user', entityId: user.id, action, description, ...actorFields(actor) });
   }
   private view(user: any, propertyIds: string[]) {
@@ -153,5 +153,28 @@ export class StaffInvitationsService {
       const [saved] = await tx.update(users).set({ staffProvisioning: state, updatedAt: new Date() }).where(eq(users.id, id)).returning();
       return this.view(saved, await this.memberships(tx, id));
     });
+  }
+  async remove(id: string, auth: AuthUser, actor: AuditActor) {
+    const target = await this.db.transaction(async (tx: any) => {
+      const user = await this.managed(tx, id, true);
+      await this.authorize(auth, await this.memberships(tx, id));
+      if (user.keycloakSub === auth.sub) throw new ConflictException('You cannot delete your own account');
+      if (user.status !== 'disabled') throw new ConflictException('Disable staff access before deleting this entry');
+      if (user.staffProvisioning.identitySync === 'pending') throw new ConflictException('Finish disabling the sign-in account before deleting this entry');
+      return { id: user.id, email: user.email, keycloakSub: user.keycloakSub };
+    });
+    // Keep the disabled PMS record until the owned sign-in identity is gone.
+    await this.identity.deleteOwned(target.keycloakSub, target.id, target.email);
+    await this.db.transaction(async (tx: any) => {
+      const user = await this.managed(tx, id, true);
+      // One managed identity can span properties; authorize every current membership before deleting any grant.
+      const propertyIds = await this.memberships(tx, id);
+      await this.authorize(auth, propertyIds);
+      if (user.status !== 'disabled') throw new ConflictException('This staff account changed. Reload before deleting.');
+      await tx.delete(userRoles).where(and(eq(userRoles.userId, id), inArray(userRoles.propertyId, propertyIds)));
+      await this.audit(tx, user, 'delete', 'staff.invitation.deleted', actor);
+      await tx.delete(users).where(and(eq(users.id, id), user.propertyId === null ? isNull(users.propertyId) : eq(users.propertyId, user.propertyId)));
+    });
+    return { deleted: true };
   }
 }

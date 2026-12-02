@@ -15,7 +15,7 @@ export class StaffIdentityService {
     const realm = encodeURIComponent(this.config.getOrThrow<string>('KEYCLOAK_REALM'));
     return { base, realm };
   }
-  private async request(path: string, method = 'GET', body?: unknown): Promise<Response> {
+  private async request(path: string, method = 'GET', body?: unknown, allowMissing = false): Promise<Response> {
     const { base, realm } = this.configuration();
     try {
       const tokenResponse = await fetch(`${base}/realms/${realm}/protocol/openid-connect/token`, {
@@ -29,7 +29,7 @@ export class StaffIdentityService {
         headers: { Authorization: `Bearer ${token.access_token}`, 'Content-Type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      if (!result.ok) throw new Error('Identity request failed');
+      if (!result.ok && !(allowMissing && result.status === 404)) throw new Error('Identity request failed');
       return result;
     } catch {
       throw new ServiceUnavailableException('The sign-in service could not complete this request. Retry from the staff list.');
@@ -83,5 +83,14 @@ export class StaffIdentityService {
     this.assertOwned(user, localId, email);
     await this.request('users/' + encodeURIComponent(id), 'PUT', { enabled: false });
     await this.request(`users/${encodeURIComponent(id)}/logout`, 'POST');
+  }
+  async deleteOwned(id: string | null, localId: string, email: string) {
+    const subject = id ?? await this.findOwned(localId, email);
+    if (!subject) return;
+    const path = `users/${encodeURIComponent(subject)}`;
+    const response = await this.request(path, 'GET', undefined, true);
+    if (response.status === 404) return;
+    this.assertOwned(await response.json() as IdentityUser, localId, email);
+    await this.request(path, 'DELETE', undefined, true);
   }
 }
