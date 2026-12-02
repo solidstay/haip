@@ -1,69 +1,42 @@
-import { useDashboardFeatures } from '../context/DashboardFeaturesContext';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams, Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Settings as SettingsIcon, Building, Link2, Shield, ShieldCheck, Globe } from 'lucide-react';
+import { Settings as SettingsIcon } from 'lucide-react';
 import { api } from '../lib/api';
 import { useProperty } from '../context/PropertyContext';
-import PropertyEditor from '../components/property/PropertyEditor';
 import UserSettings from '../components/admin/UserSettings';
 import RolesSettings from '../components/admin/RolesSettings';
 import BookingEngineSettings from '../components/admin/BookingEngineSettings';
 import { useTranslation } from 'react-i18next';
 
-type Tab = 'property' | 'users' | 'roles' | 'webhooks' | 'booking-engine';
-
-const TABS: { key: Tab; labelKey: string; icon: typeof Building }[] = [
-  { key: 'property', labelKey: 'settings.tabs.property', icon: Building },
-  { key: 'users', labelKey: 'settings.tabs.users', icon: Shield },
-  { key: 'roles', labelKey: 'settings.tabs.roles', icon: ShieldCheck },
-  { key: 'webhooks', labelKey: 'settings.tabs.webhooks', icon: Link2 },
-  { key: 'booking-engine', labelKey: 'settings.tabs.bookingEngine', icon: Globe },
-];
+type Section = 'users' | 'roles' | 'webhooks' | 'booking-engine';
+const SECTIONS: Section[] = ['users', 'roles', 'webhooks', 'booking-engine'];
 
 export default function Settings() {
   const { t } = useTranslation();
   const { propertyId } = useProperty();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { hasFeature } = useDashboardFeatures();
-  const visibleTabs = TABS.filter(item => !(['users', 'roles'].includes(item.key) && !hasFeature('staff')) && !(item.key === 'webhooks' && !hasFeature('integrations')));
-  const selectedTab = searchParams.get('tab') || 'property';
-  const tab = TABS.some(item => item.key === selectedTab) ? selectedTab : 'property';
-  function setTab(next: Tab) {
-    setSearchParams(previous => { const params = new URLSearchParams(previous); params.set('tab', next); return params; });
+  const { pathname } = useLocation();
+  const [searchParams] = useSearchParams();
+  const pathSection = pathname.split('/')[2];
+  const legacySection = searchParams.get('tab');
+  const section = SECTIONS.includes(pathSection as Section) ? pathSection as Section
+    : SECTIONS.includes(legacySection as Section) ? legacySection as Section
+      : 'booking-engine';
+  if (!propertyId || propertyId === 'portfolio') {
+    return <p className="p-6 text-sm text-telivity-slate">{t('settings.selectProperty')}</p>;
   }
-
-  if (!propertyId) {
-    return <div className="flex items-center justify-center h-64 text-telivity-mid-grey">{t('settings.selectProperty')}</div>;
-  }
-
-  return (
-    <div>
-      <div className="flex items-center gap-3 mb-6">
-        <SettingsIcon size={24} className="text-telivity-teal" />
-        <h1 className="text-2xl font-semibold text-telivity-navy">{t('settings.title')}</h1>
-      </div>
-
-      <div className="flex flex-wrap gap-1 bg-white rounded-xl shadow-sm p-1 mb-4">
-        {visibleTabs.map((tabItem) => (
-          <button
-            key={tabItem.key}
-            onClick={() => setTab(tabItem.key)}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-colors ${tab === tabItem.key ? 'bg-telivity-teal text-white' : 'text-telivity-slate hover:bg-telivity-light-grey'
-              }`}
-          >
-            <tabItem.icon size={16} />
-            {t(tabItem.labelKey)}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'property' && <PropertyEditor key={propertyId} propertyId={propertyId} />}
-      {tab === 'users' && <UserSettings propertyId={propertyId} />}
-      {tab === 'roles' && <RolesSettings propertyId={propertyId} />}
-      {tab === 'webhooks' && <WebhookSettings propertyId={propertyId} />}
-      {tab === 'booking-engine' && <BookingEngineSettings propertyId={propertyId} />}
+  if (!pathSection && legacySection === 'property') return <Navigate to={`/properties/${encodeURIComponent(propertyId)}?propertyId=${encodeURIComponent(propertyId)}`} replace />;
+  if (!pathSection) return <Navigate to={`/settings/${section}?propertyId=${encodeURIComponent(propertyId)}`} replace />;
+  if (!SECTIONS.includes(pathSection as Section)) return <Navigate to={`/settings/booking-engine?propertyId=${encodeURIComponent(propertyId)}`} replace />;
+  return <section>
+    <div className="mb-6 flex items-center gap-3">
+      <SettingsIcon size={24} className="text-telivity-teal" aria-hidden="true" />
+      <h1 className="text-2xl font-semibold text-telivity-navy">{t(`settings.tabs.${section === 'booking-engine' ? 'bookingEngine' : section}`)}</h1>
     </div>
-  );
+    {section === 'users' && <UserSettings propertyId={propertyId} />}
+    {section === 'roles' && <RolesSettings propertyId={propertyId} />}
+    {section === 'webhooks' && <WebhookSettings propertyId={propertyId} />}
+    {section === 'booking-engine' && <BookingEngineSettings propertyId={propertyId} />}
+  </section>;
 }
 
 function WebhookSettings({ propertyId }: { propertyId: string }) {

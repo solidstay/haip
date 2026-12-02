@@ -35,6 +35,7 @@ describe('Add property', () => {
     expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'new-property', currencyCode: 'GBP' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/properties/new?propertyId=new-property');
     expect(screen.getByRole('link', { name: 'Set up rooms' })).toHaveAttribute('href', '/rooms?propertyId=new-property');
+    expect(screen.getByRole('link', { name: 'Property settings and photos' })).toHaveAttribute('href', '/properties/new-property?propertyId=new-property');
     expect(screen.queryByRole('button', { name: 'Create property' })).not.toBeInTheDocument();
   });
   it('starts another property with a clean form and keyboard focus after creation', async () => {

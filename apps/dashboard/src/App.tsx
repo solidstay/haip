@@ -10,6 +10,7 @@ import { useRealtimeInvalidation } from './hooks/useRealtimeInvalidation';
 import { isBookingRequestsUiEnabled } from './lib/bookingRequestsFeature';
 
 const Properties = lazy(() => import('./pages/Properties'));
+const PropertyDetails = lazy(() => import('./pages/PropertyDetails'));
 const Staff = lazy(() => import('./pages/Staff'));
 const AdminFeatures = lazy(() => import('./pages/AdminFeatures'));
 const WebsitePages = lazy(() => import('./pages/WebsitePages'));
@@ -67,6 +68,7 @@ export default function App() {
               <Route path="/" element={hasFeature('analytics') ? <Dashboard /> : <Properties />} />
               <Route path="/properties" element={<Properties />} />
               <Route path="/properties/new" element={<AddProperty />} />
+              <Route path="/properties/:id" element={<PropertyDetails />} />
               <Route path="/front-desk" element={<FrontDesk />} />
               {isBookingRequestsUiEnabled() && (
                 <Route path="/booking-requests/*" element={<BookingRequests />} />

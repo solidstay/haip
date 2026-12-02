@@ -26,7 +26,7 @@ describe('staff portfolio boundary', () => {
     mocks.id = id; mocks.properties = []; view('/properties/new');
     expect(screen.getByText('Operational page')).toBeInTheDocument();
   });
-  it.each(['/integrations', '/rooms', '/reservations', '/groups', '/settings?tab=users', '/channels/connection-a', '/channels/rate-parity'])('does not mount property-scoped pages at %s', path => {
+  it.each(['/integrations', '/rooms', '/reservations/calendar', '/groups', '/settings?tab=users', '/channels/connection-a', '/channels/rate-parity'])('does not mount property-scoped pages at %s', path => {
     render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
     expect(screen.getByRole('heading', { name: 'Choose a property' })).toBeInTheDocument();
   });
@@ -39,7 +39,7 @@ describe('staff portfolio boundary', () => {
     rendered.rerender(<MemoryRouter initialEntries={['/integrations']}><PropertyScopeBoundary><Page /></PropertyScopeBoundary></MemoryRouter>);
     expect(mocks.mounted).toHaveBeenCalledOnce();
   });
-  it.each(['/', '/reports', '/reports/occupancy', '/channels', '/channels/ical'])('keeps the existing portfolio view at %s', path => {
+  it.each(['/', '/reservations', '/booking-requests', '/housekeeping', '/reports', '/reports/occupancy', '/channels', '/channels/ical'])('keeps the existing portfolio view at %s', path => {
     view(path); expect(screen.getByText('Operational page')).toBeInTheDocument();
     expect(supportsPortfolio(path)).toBe(true);
   });

@@ -88,7 +88,10 @@ const NAV_SECTIONS: NavSection[] = [
 
 const SETTINGS_ITEM: NavItem = { to: '/settings', icon: Settings, labelKey: 'nav.settings', permission: 'settings.manage' };
 const SETTINGS_CHILDREN: NavItem[] = [
-  { to: '/settings?tab=users', icon: ShieldCheck, labelKey: 'nav.usersRoles', permission: 'admin.users.manage' },
+  { to: '/settings/users', icon: Users, labelKey: 'settings.tabs.users', permission: 'admin.users.manage' },
+  { to: '/settings/roles', icon: ShieldCheck, labelKey: 'settings.tabs.roles', permission: 'admin.users.manage' },
+  { to: '/settings/booking-engine', icon: Settings, labelKey: 'settings.tabs.bookingEngine', permission: 'settings.manage' },
+  { to: '/settings/webhooks', icon: Plug, labelKey: 'settings.tabs.webhooks', permission: 'settings.manage' },
   { to: '/integrations', icon: Plug, labelKey: 'nav.integrations', permission: 'settings.manage' },
   { to: '/import', icon: Upload, labelKey: 'nav.import', permission: 'settings.manage' },
 ];
@@ -114,7 +117,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const { hasFeature, showLink } = useDashboardFeatures();
   const { t } = useTranslation();
   const { propertyId, isPortfolioMode, properties } = useProperty();
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   const isSettingsGroupActive = pathname === '/settings' || pathname.startsWith('/settings/') || pathname === '/integrations' || pathname === '/import';
   const [settingsExpanded, setSettingsExpanded] = useState(isSettingsGroupActive);
 
@@ -127,7 +130,6 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     : to;
   const settingsVisible = isItemVisible(SETTINGS_ITEM, hasPermission, hasRole) && showLink(SETTINGS_ITEM.to);
   const settingsChildren = SETTINGS_CHILDREN.filter((item) => isItemVisible(item, hasPermission, hasRole) && showLink(item.to));
-  const activeSettingsTab = new URLSearchParams(search).get('tab');
 
   const activeProperty = isPortfolioMode
     ? null
@@ -222,7 +224,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
                   <Link
                     to={scopedTo(SETTINGS_ITEM.to)}
                     onClick={() => { setSettingsExpanded(true); onClose(); }}
-                    aria-current={pathname === '/settings' && !['users', 'roles'].includes(activeSettingsTab ?? '') ? 'page' : undefined}
+                    aria-current={pathname === '/settings' ? 'page' : undefined}
                     className="flex flex-1 items-center gap-3 px-6 py-2.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
                   >
                     <Settings size={18} aria-hidden="true" />
@@ -250,9 +252,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               {settingsChildren.length > 0 && (
                 <ul id="settings-subnav" hidden={!settingsExpanded} className="ml-9 border-l border-white/20 py-1">
                   {settingsChildren.map(({ to, icon: Icon, labelKey }) => {
-                    const active = to.startsWith('/settings?')
-                      ? pathname === '/settings' && ['users', 'roles'].includes(activeSettingsTab ?? '')
-                      : pathname === to || pathname.startsWith(`${to}/`);
+                    const active = pathname === to || pathname.startsWith(`${to}/`);
                     return (
                       <li key={to}>
                         <Link

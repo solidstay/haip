@@ -110,7 +110,7 @@ export default function AddProperty() {
       <div className="mt-6 flex flex-wrap gap-3">
         <Link className={linkClass} to={`/rooms${query}`}>{t('addProperty.setupRooms')}</Link>
         <Link className={linkClass} to={`/rate-plans${query}`}>{t('addProperty.setupRates')}</Link>
-        <Link className={linkClass} to={`/settings${query}`}>{t('addProperty.setupSettings')}</Link>
+        <Link className={linkClass} to={`/properties/${encodeURIComponent(created.id)}${query}`}>{t('addProperty.setupSettings')}</Link>
       </div>
       <button type="button" className={`${linkClass} mt-6`} onClick={() => {
         reset(); setRequestError(''); focusNewForm.current = true; setCreated(null);
@@ -163,7 +163,7 @@ export default function AddProperty() {
         <button type="submit" disabled={isSubmitting} className="min-h-[44px] rounded-lg bg-telivity-teal px-5 py-2 text-sm font-semibold text-white hover:bg-telivity-teal/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-telivity-teal disabled:cursor-wait disabled:opacity-60">
           {t(isSubmitting ? 'addProperty.saving' : 'addProperty.create')}
         </button>
-        {!isSubmitting && <Link className={linkClass} to={propertyId ? `/settings?propertyId=${encodeURIComponent(propertyId)}` : '/'}>{t('common.cancel')}</Link>}
+        {!isSubmitting && <Link className={linkClass} to={propertyId ? `/properties/${encodeURIComponent(propertyId)}?propertyId=${encodeURIComponent(propertyId)}` : '/'}>{t('common.cancel')}</Link>}
       </div>
     </form>
   </section>;

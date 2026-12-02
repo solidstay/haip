@@ -55,10 +55,10 @@ export default function Properties() {
               const query = `?propertyId=${encodeURIComponent(property.id)}`;
               return (
                 <li key={property.id} className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
-                  <h2 className="break-words text-base font-semibold text-telivity-navy">{property.name}</h2>
+                  <h2 className="break-words text-base font-semibold text-telivity-navy"><Link className="text-telivity-teal hover:underline" to={`/properties/${encodeURIComponent(property.id)}${query}`}>{property.name}</Link></h2>
                   <p className="mt-1 break-words text-sm text-telivity-slate">{property.code}</p>
                   <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                    {hasPermission('settings.manage') && <Link className={`${secondary} col-span-2`} to={`/settings${query}`}><Image size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.photos')}</span></Link>}
+                    {hasPermission('settings.manage') && <Link className={`${secondary} col-span-2`} to={`/properties/${encodeURIComponent(property.id)}${query}`}><Image size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.photos')}</span></Link>}
                     {hasPermission('rooms.read') && <Link className={`${secondary} col-span-2`} to={`/rooms${query}`}><DoorOpen size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.rooms')}</span></Link>}
                     {hasPermission('rateplans.read') && <Link className={secondary} to={`/rate-plans${query}`}><Tag size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.pricing')}</span></Link>}
                     {hasPermission('reservations.read') && <Link className={secondary} to={`/reservations${query}`}><CalendarDays size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.bookings')}</span></Link>}

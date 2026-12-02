@@ -2433,7 +2433,7 @@
     "create": "Create property",
     "saving": "Creating property…",
     "created": "{{name}} created",
-    "nextSteps": "The property is selected. Add room types and individual rooms, then configure rates and policies before taking bookings. Photos and further property details are in Settings.",
+    "nextSteps": "The property is selected. Add room types and individual rooms, then configure rates and policies before taking bookings. Photos and further property details are on the property detail page.",
     "setupRooms": "Set up rooms",
     "setupRates": "Set up rates",
     "setupSettings": "Property settings and photos",
