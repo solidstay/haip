@@ -1,21 +1,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { and, eq } from 'drizzle-orm';
-import { reservations, bookings, guests, properties, folios } from '@telivityhaip/database';
+import { and, asc, desc, eq } from 'drizzle-orm';
+import { reservations, bookings, guests, properties, folios, media, stripeCheckouts } from '@telivityhaip/database';
 import { DRIZZLE } from '../../database/database.module';
 import { EmailService } from '../agent/guest-comms/email.service';
 import type { WebhookPayload } from '../webhook/webhook.service';
-
-const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
-// Explicit break opportunities survive mail clients that strip wrapping CSS.
-// Escape each chunk separately so entities and Unicode code points stay intact.
-const wrappable = (value: string) => value.split(/(\s+)/u).map((token) => {
-  const points = Array.from(token);
-  if (points.length <= 16) return escape(token);
-  const chunks: string[] = [];
-  for (let i = 0; i < points.length; i += 8) chunks.push(escape(points.slice(i, i + 8).join('')));
-  return chunks.join('<wbr>');
-}).join('');
+import { bookingEmailContent } from './booking-email-content';
 /** Opt-in transactional notifications using the existing PMS mail transport. */
 @Injectable()
 export class BookingEmailListener {
@@ -42,16 +32,29 @@ export class BookingEmailListener {
       const [row] = await this.db.select({ reservation: reservations, booking: bookings, guest: guests, property: properties }).from(reservations)
         .innerJoin(bookings, eq(bookings.id, reservations.bookingId)).innerJoin(guests, eq(guests.id, reservations.guestId)).innerJoin(properties, eq(properties.id, reservations.propertyId))
         .where(and(eq(reservations.id, event.entityId), eq(reservations.propertyId, event.propertyId)));
-      if (!row?.guest.email || row.booking.channelCode !== 'booking_engine' || (manualOnly && !row.reservation.holdExpiresAt)) return;
-      const staging = process.env['STRIPE_MODE'] === 'mock' ? 'STAGING: test booking; no real payment.\n\n' : '';
-      const text = `${staging}${subject}\n${row.property.name}\n${row.reservation.arrivalDate} to ${row.reservation.departureDate}\n${row.reservation.currencyCode} ${row.reservation.totalAmount}\nConfirmation: ${row.booking.confirmationNumber}\n${row.reservation.holdExpiresAt ? `Unpaid hold expires: ${row.reservation.holdExpiresAt.toISOString()}` : ''}`;
-      const detail = (label: string, value: string) => `<tr><td style="padding:8px 0;font-size:14px;line-height:1.5;vertical-align:top;overflow-wrap:anywhere;word-break:break-word"><span style="color:#62626a">${label}</span><br><span style="font-weight:600">${wrappable(value)}</span></td></tr>`;
-      const html = `${staging ? `<p style="font-size:14px;line-height:1.6">${escape(staging.trim())}</p>` : ''}
-        <h2 style="font-size:20px;line-height:1.4;margin:0 0 18px">${wrappable(row.property.name)}</h2>
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f5f5f7" style="width:100%;table-layout:fixed;border-radius:12px"><tr><td style="padding:16px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed">
-        ${detail('Check-in', row.reservation.arrivalDate)}${detail('Check-out', row.reservation.departureDate)}${detail('Stay total', `${row.reservation.currencyCode} ${row.reservation.totalAmount}`)}${detail('Confirmation', row.booking.confirmationNumber)}
-        </table></td></tr></table>
-        ${row.reservation.holdExpiresAt ? `<p style="font-size:14px;line-height:1.6;margin:20px 0">Unpaid hold expires: ${escape(row.reservation.holdExpiresAt.toISOString())}</p>` : ''}`;
+      if (!row?.guest.email || row.booking.channelCode !== 'booking_engine') return;
+      if (manualOnly) {
+        if (!row.reservation.holdExpiresAt) return;
+        // Card Checkout also has a temporary hold. It must not send the manual
+        // payment instructions before the guest completes Stripe Checkout.
+        const [checkout] = await this.db.select({ id: stripeCheckouts.id }).from(stripeCheckouts)
+          .where(and(eq(stripeCheckouts.reservationId, row.reservation.id), eq(stripeCheckouts.propertyId, event.propertyId))).limit(1);
+        if (checkout) return;
+      }
+      let imageUrl: string | null = null;
+      let imageAlt: string | null = null;
+      try {
+        const [photo] = await this.db.select({ url: media.url, altText: media.altText }).from(media)
+          .where(and(eq(media.propertyId, event.propertyId), eq(media.ownerType, 'property'), eq(media.ownerId, row.property.id)))
+          .orderBy(desc(media.isPrimary), asc(media.sortOrder), asc(media.createdAt)).limit(1);
+        imageUrl = photo?.url ?? null;
+        imageAlt = photo?.altText ?? null;
+      } catch { this.logger.warn({ event: 'booking_email_image_unavailable', propertyId: event.propertyId }); }
+      const staging = process.env['STRIPE_MODE'] === 'mock';
+      const { text, html } = bookingEmailContent({
+        subject, property: row.property, stay: row.reservation,
+        confirmation: row.booking.confirmationNumber, imageUrl, imageAlt, staging,
+      });
       await this.email.send({ to: row.guest.email, subject: `${staging ? '[STAGING] ' : ''}${subject}`, text, html });
     } catch { this.logger.warn({ event: 'booking_email_failed', reservationId: event.entityId, propertyId: event.propertyId }); }
   }
