@@ -11,7 +11,9 @@ export const OPTIONAL_ROUTES: Record<string, DashboardFeature> = {
 
 export function featureForLink(href: string): DashboardFeature | undefined {
   const url = new URL(href, 'https://dashboard.invalid');
-  if (url.pathname === '/settings') {
+  if (url.pathname.startsWith('/settings')) {
+    if (['/settings/users', '/settings/roles'].includes(url.pathname)) return 'staff';
+    if (url.pathname === '/settings/webhooks') return 'integrations';
     if (['users', 'roles'].includes(url.searchParams.get('tab') ?? '')) return 'staff';
     if (url.searchParams.get('tab') === 'webhooks') return 'integrations';
   }

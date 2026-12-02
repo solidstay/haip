@@ -140,7 +140,7 @@ export class HousekeepingService {
         .from(housekeepingTasks)
         .leftJoin(rooms, eq(housekeepingTasks.roomId, rooms.id))
         .where(whereClause)
-        .orderBy(desc(housekeepingTasks.priority), asc(housekeepingTasks.serviceDate))
+        .orderBy(desc(housekeepingTasks.priority), asc(housekeepingTasks.serviceDate), asc(housekeepingTasks.id))
         .limit(limit)
         .offset(offset),
       this.db

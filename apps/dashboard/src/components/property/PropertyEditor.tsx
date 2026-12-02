@@ -576,7 +576,7 @@ function PropertyForm({
               ['/rate-plans', 'Rates & stay restrictions'],
               ['/rate-plans/policies', 'Cancellation policies'],
               ['/channels/ical', 'Calendar connections'],
-              ['/settings?tab=booking-engine', 'Booking & payment settings'],
+              ['/settings/booking-engine', 'Booking & payment settings'],
               ['/tax', 'Taxes & fees'],
             ].map(([path, label]) => (
               <Link

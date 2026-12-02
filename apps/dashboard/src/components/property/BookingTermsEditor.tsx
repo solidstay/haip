@@ -46,7 +46,7 @@ export function CancellationPolicies() {
   return (
     <div>
       <Link
-        to={`/settings?propertyId=${propertyId}`}
+        to={`/properties/${encodeURIComponent(propertyId)}?propertyId=${encodeURIComponent(propertyId)}`}
         className="inline-flex min-h-[44px] items-center text-telivity-teal"
       >
         Back to property settings

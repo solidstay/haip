@@ -31,6 +31,7 @@ import RequestAudit from '../components/booking-requests/RequestAudit';
 import RequestMessages from '../components/booking-requests/RequestMessages';
 import RequestOverview from '../components/booking-requests/RequestOverview';
 import RequestPayments from '../components/booking-requests/RequestPayments';
+import { PortfolioBookingRequests } from './PortfolioWorklists';
 import { bookingRequestKeys } from '../components/booking-requests/queryKeys';
 import {
   quoteTotal,
@@ -105,7 +106,8 @@ function BookingRequestQueue({ propertyId }: { propertyId: string }) {
     queryKey: bookingRequestKeys.list(propertyId, filters),
     queryFn: () => api.get('/v1/booking-requests', { params }).then((response) => response.data),
   });
-  const payload = listQuery.data?.data ?? listQuery.data ?? {};
+  const outer = listQuery.data ?? {};
+  const payload = Array.isArray(outer.data) && 'total' in outer ? outer : outer.data ?? outer;
   const listed = (Array.isArray(payload) ? payload : payload.data ?? []) as BookingRequestListItem[];
   const rows = listed.filter((row) => row.propertyId === propertyId);
   const total = Array.isArray(payload) ? payload.length : Number(payload.total ?? rows.length);
@@ -400,7 +402,10 @@ export default function BookingRequests() {
   if (!canRead) {
     return <GuardMessage icon={X} title={t('bookingRequests.access.title')} description={t('bookingRequests.access.description')} />;
   }
-  if (!propertyId || isPortfolioMode) {
+  if (isPortfolioMode) {
+    return <Routes><Route index element={<PortfolioBookingRequests />} /></Routes>;
+  }
+  if (!propertyId) {
     return <GuardMessage icon={ClipboardList} title={t('bookingRequests.property.title')} description={t('bookingRequests.property.description')} />;
   }
 

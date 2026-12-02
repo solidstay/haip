@@ -9,9 +9,9 @@ vi.mock('../components/admin/RolesSettings', () => ({ default: () => <p>Role adm
 vi.mock('../lib/api', () => ({ api: { get: vi.fn().mockResolvedValue({ data: [] }) } }));
 describe('Hidden settings navigation', () => {
   it.each([['users', 'User administration'], ['roles', 'Role administration'], ['webhooks', 'Agent Webhook Subscriptions']])('preserves direct %s links while hiding optional tab buttons', (tab, content) => {
-    window.history.replaceState({}, '', `/settings?tab=${tab}&propertyId=property-a`);
+    window.history.replaceState({}, '', `/settings/${tab}?propertyId=property-a`);
     renderWithProviders(<Settings />);
     expect(screen.getByText(content)).toBeInTheDocument();
-    for (const name of ['Users', 'Roles', 'Webhooks']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 });

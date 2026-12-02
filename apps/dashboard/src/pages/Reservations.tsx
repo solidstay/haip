@@ -1,18 +1,15 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { formatMoney } from '../lib/money';
-import { Routes, Route, useNavigate } from 'react-router-dom';
+import { Routes, Route, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   useReactTable,
   getCoreRowModel,
-  getSortedRowModel,
-  getPaginationRowModel,
   flexRender,
   type ColumnDef,
-  type SortingState,
 } from '@tanstack/react-table';
-import { CalendarDays, Plus, ChevronLeft, ChevronRight, ArrowUpDown, X, MoreHorizontal, Eye, Pencil, Ban, DoorOpen, LogIn, LogOut, Upload, UserX, Trash2, Check } from 'lucide-react';
+import { CalendarDays, Plus, ChevronLeft, ChevronRight, X, MoreHorizontal, Eye, Pencil, Ban, DoorOpen, LogIn, LogOut, Upload, UserX, Trash2, Check } from 'lucide-react';
 import { format, addDays, eachDayOfInterval } from 'date-fns';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
@@ -24,6 +21,7 @@ import Modal from '../components/ui/Modal';
 import FindGuest from '../components/guests/FindGuest';
 import StayDateEditor from '../components/reservations/StayDateEditor';
 import ReservationPartyPanel from '../components/reservations/ReservationPartyPanel';
+import { PortfolioReservations } from './PortfolioWorklists';
 import type { Guest } from '../types/guest';
 
 interface Reservation {
@@ -114,6 +112,8 @@ function parseImportRows(text: string): Record<string, unknown>[] {
 function ReservationList() {
   const { t } = useTranslation();
   const { propertyId, currencyCode } = useProperty();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedReservationId = searchParams.get('reservationId');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -121,7 +121,7 @@ function ReservationList() {
   const [statusFilter, setStatusFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const [page, setPage] = useState(1);
 
   // Modals
   const [createOpen, setCreateOpen] = useState(false);
@@ -154,12 +154,26 @@ function ReservationList() {
   if (statusFilter) params.status = statusFilter;
   if (dateFrom) params.arrivalDateFrom = dateFrom;
   if (dateTo) params.arrivalDateTo = dateTo;
+  params.page = String(page);
+  params.limit = '20';
 
   const { data } = useQuery({
     queryKey: ['reservations', params],
     queryFn: () => api.get('/v1/reservations', { params }).then((r) => r.data),
     enabled: !!propertyId,
   });
+
+  const { data: linkedReservation } = useQuery({
+    queryKey: ['reservation-detail', propertyId, linkedReservationId],
+    queryFn: () => api.get(`/v1/reservations/${linkedReservationId}`, { params: { propertyId } }).then(r => {
+      const found = r.data?.data ?? r.data;
+      return { ...found.reservation, confirmationNumber: found.confirmationNumber, source: found.bookingSource,
+        guest: found.guest, roomNumber: found.room?.number,
+        roomTypeName: found.roomType?.name, ratePlanName: found.ratePlan?.name } as Reservation;
+    }),
+    enabled: !!propertyId && !!linkedReservationId,
+  });
+  useEffect(() => { if (linkedReservation) setDetailRes(linkedReservation as Reservation); }, [linkedReservation]);
 
   // Memoised so the `columns` memo below keeps a stable identity between
   // renders — its cell renderers are the element *type* passed to flexRender,
@@ -447,13 +461,20 @@ function ReservationList() {
   const table = useReactTable({
     data: reservations,
     columns,
-    state: { sorting },
-    onSortingChange: setSorting,
+    state: { pagination: { pageIndex: page - 1, pageSize: 20 } },
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize: 20 } },
+    manualPagination: true,
+    pageCount: Math.ceil(Number(data?.total ?? reservations.length) / 20),
   });
+
+  const closeDetail = () => {
+    setDetailRes(null);
+    if (linkedReservationId) setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete('reservationId');
+      return next;
+    }, { replace: true });
+  };
 
   if (!propertyId) {
     return <div className="flex items-center justify-center h-64 text-telivity-mid-grey">{t('reservations.selectProperty')}</div>;
@@ -484,7 +505,7 @@ function ReservationList() {
       <div className="bg-white rounded-xl shadow-sm p-4 mb-4 flex flex-wrap gap-3 items-end">
         <div>
           <label className="block text-xs font-medium text-telivity-mid-grey mb-1">{t('reservations.status')}</label>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-telivity-teal">
+          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-telivity-teal">
             <option value="">{t('reservations.all')}</option>
             <option value="pending">{t('reservations.statuses.pending')}</option>
             <option value="confirmed">{t('reservations.statuses.confirmed')}</option>
@@ -496,14 +517,14 @@ function ReservationList() {
         </div>
         <div>
           <label className="block text-xs font-medium text-telivity-mid-grey mb-1">{t('reservations.from')}</label>
-          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-telivity-teal" />
+          <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-telivity-teal" />
         </div>
         <div>
           <label className="block text-xs font-medium text-telivity-mid-grey mb-1">{t('reservations.to')}</label>
-          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-telivity-teal" />
+          <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-telivity-teal" />
         </div>
         {(statusFilter || dateFrom || dateTo) && (
-          <button onClick={() => { setStatusFilter(''); setDateFrom(''); setDateTo(''); }} className="p-2 text-telivity-mid-grey hover:text-telivity-orange">
+          <button onClick={() => { setStatusFilter(''); setDateFrom(''); setDateTo(''); setPage(1); }} className="p-2 text-telivity-mid-grey hover:text-telivity-orange">
             <X size={16} />
           </button>
         )}
@@ -560,15 +581,10 @@ function ReservationList() {
                 {hg.headers.map((h) => (
                   <th
                     key={h.id}
-                    className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase tracking-wider cursor-pointer select-none"
-                    onClick={(e) => {
-                      if ((e.target as HTMLElement).closest('[data-row-select]')) return;
-                      h.column.getToggleSortingHandler()?.(e);
-                    }}
+                    className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase tracking-wider"
                   >
                     <span className="flex items-center gap-1">
                       {flexRender(h.column.columnDef.header, h.getContext())}
-                      {h.column.getCanSort() && <ArrowUpDown size={12} className="text-telivity-mid-grey" />}
                     </span>
                   </th>
                 ))}
@@ -602,13 +618,13 @@ function ReservationList() {
         {table.getPageCount() > 1 && (
           <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
             <span className="text-xs text-telivity-mid-grey">
-              {t('reservations.pagination', { page: table.getState().pagination.pageIndex + 1, total: table.getPageCount(), count: reservations.length })}
+              {t('reservations.pagination', { page: table.getState().pagination.pageIndex + 1, total: table.getPageCount(), count: Number(data?.total ?? reservations.length) })}
             </span>
             <div className="flex gap-1">
-              <button onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()} className="p-1.5 rounded hover:bg-telivity-light-grey disabled:opacity-30">
+              <button onClick={() => setPage(current => Math.max(1, current - 1))} disabled={!table.getCanPreviousPage()} className="p-1.5 rounded hover:bg-telivity-light-grey disabled:opacity-30">
                 <ChevronLeft size={16} />
               </button>
-              <button onClick={() => table.nextPage()} disabled={!table.getCanNextPage()} className="p-1.5 rounded hover:bg-telivity-light-grey disabled:opacity-30">
+              <button onClick={() => setPage(current => current + 1)} disabled={!table.getCanNextPage()} className="p-1.5 rounded hover:bg-telivity-light-grey disabled:opacity-30">
                 <ChevronRight size={16} />
               </button>
             </div>
@@ -619,11 +635,11 @@ function ReservationList() {
       {/* Detail Slide-Over */}
       {detailRes && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="absolute inset-0 bg-black/30" onClick={() => setDetailRes(null)} />
+          <div className="absolute inset-0 bg-black/30" onClick={closeDetail} />
           <div className="relative w-full max-w-lg bg-white shadow-xl overflow-y-auto">
             <div className="sticky top-0 bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-telivity-navy">{t('reservations.details')}</h2>
-              <button onClick={() => setDetailRes(null)} className="p-1 rounded hover:bg-telivity-light-grey"><X size={18} /></button>
+              <button onClick={closeDetail} className="p-1 rounded hover:bg-telivity-light-grey"><X size={18} /></button>
             </div>
             <div className="p-6 space-y-5">
               <div className="flex items-center justify-between">
@@ -632,7 +648,7 @@ function ReservationList() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <Detail label={t('reservations.guest')} value={guestName(detailRes)} />
-                <Detail label={t('reservations.source')} value={detailRes.source ?? 'direct'} />
+                <Detail label={t('reservations.source')} value={detailRes.source ?? '—'} />
                 <Detail label={t('reservations.arrival')} value={detailRes.arrivalDate} />
                 <Detail label={t('reservations.departure')} value={detailRes.departureDate} />
                 <Detail label={t('reservations.roomType')} value={detailRes.roomTypeName ?? '—'} />
@@ -1300,6 +1316,8 @@ function ReservationOpsNotes({
 }
 
 export default function Reservations() {
+  const { isPortfolioMode } = useProperty();
+  if (isPortfolioMode) return <Routes><Route index element={<PortfolioReservations />} /></Routes>;
   return (
     <Routes>
       <Route index element={<ReservationList />} />

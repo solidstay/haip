@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -21,6 +22,7 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { addDays, format } from 'date-fns';
 import { api } from '../lib/api';
+import { PortfolioHousekeepingTasks } from './PortfolioWorklists';
 import { useProperty } from '../context/PropertyContext';
 import { useAuth } from '../context/AuthContext';
 import { type AdminUser } from '../hooks/useAdmin';
@@ -278,6 +280,8 @@ function HousekeepingDashboard() {
 function TaskBoard() {
   const { t } = useTranslation();
   const { propertyId } = useProperty();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedTaskId = searchParams.get('taskId');
   const { user, hasPermission } = useAuth();
   const canManage = hasPermission('housekeeping.manage');
   const queryClient = useQueryClient();
@@ -306,6 +310,32 @@ function TaskBoard() {
     enabled: !!propertyId,
   });
 
+  const { data: linkedTask } = useQuery({
+    queryKey: ['housekeeping', 'task', propertyId, linkedTaskId],
+    queryFn: () => api.get(`/v1/housekeeping/tasks/${linkedTaskId}`, { params: { propertyId } }).then(r => {
+      const task = r.data?.data ?? r.data;
+      return { ...task, roomNumber: task.room?.number } as Task;
+    }),
+    enabled: !!propertyId && !!linkedTaskId,
+  });
+  useEffect(() => {
+    if (!linkedTask) return;
+    setTaskDetail(linkedTask);
+    setEditableChecklist(linkedTask.checklist?.map(item => ({ ...item })) ?? []);
+    setMaintenanceRequired(linkedTask.maintenanceRequired ?? false);
+    setMaintenanceNotes(linkedTask.maintenanceNotes ?? '');
+    setSelectedStaffId('');
+  }, [linkedTask]);
+
+  const closeTask = () => {
+    setTaskDetail(null);
+    if (linkedTaskId) setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete('taskId');
+      return next;
+    }, { replace: true });
+  };
+
   const tasks: Task[] = data?.data ?? data ?? [];
 
   const { data: usersData } = useQuery({
@@ -329,7 +359,7 @@ function TaskBoard() {
       api.patch(`/v1/housekeeping/tasks/${id}/${action}`, body ?? {}, { params: { propertyId } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['housekeeping'] });
-      setTaskDetail(null);
+      closeTask();
     },
   });
 
@@ -560,7 +590,7 @@ function TaskBoard() {
 
       <Modal
         open={!!taskDetail}
-        onClose={() => setTaskDetail(null)}
+        onClose={closeTask}
         title={t('housekeeping.taskForRoom', { number: taskDetail?.roomNumber ?? '—' })}
         wide
       >
@@ -1055,7 +1085,10 @@ function ServiceRequestsPanel() {
 // ---- Main Router ----
 export default function Housekeeping() {
   const { t } = useTranslation();
+  const { isPortfolioMode } = useProperty();
   const [tab, setTab] = useState<'dashboard' | 'tasks' | 'analytics' | 'lostFound' | 'serviceRequests'>('tasks');
+
+  if (isPortfolioMode) return <PortfolioHousekeepingTasks />;
 
   return (
     <div>

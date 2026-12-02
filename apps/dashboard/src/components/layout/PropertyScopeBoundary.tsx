@@ -9,7 +9,7 @@ import { useProperty } from '../../context/PropertyContext';
  * A portfolio is a UI selection, never an API tenant identifier. */
 export function supportsPortfolio(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
-  return path === '/' || path === '/reports' || path.startsWith('/reports/')
+  return path === '/' || path === '/reservations' || path === '/booking-requests' || path === '/housekeeping' || path === '/reports' || path.startsWith('/reports/')
     || path === '/channels' || path === '/channels/ical';
 }
 
@@ -18,7 +18,7 @@ export default function PropertyScopeBoundary({ children }: { children: ReactNod
   const { propertyId, isPortfolioMode } = useProperty();
 
   // Property creation does not require an existing tenant; the page and API enforce admin access.
-  if (['/', '/properties', '/properties/new'].includes(pathname.replace(/\/+$/, '') || '/')) return children;
+  if (['/', '/properties', '/properties/new'].includes(pathname.replace(/\/+$/, '') || '/') || /^\/properties\/[^/]+$/.test(pathname)) return children;
 
   if (propertyId && (!isPortfolioMode || supportsPortfolio(pathname))) return children;
 

@@ -1316,6 +1316,7 @@ export class ReservationService {
         ratePlan: ratePlans,
         room: rooms,
         confirmationNumber: bookings.confirmationNumber,
+        bookingSource: bookings.source,
       })
       .from(reservations)
       .leftJoin(guests, eq(reservations.guestId, guests.id))
@@ -1397,7 +1398,7 @@ export class ReservationService {
         .where(whereClause)
         .limit(limit)
         .offset(offset)
-        .orderBy(reservations.arrivalDate),
+        .orderBy(reservations.arrivalDate, reservations.id),
       this.db
         .select({ count: sql<number>`count(*)` })
         .from(reservations)
