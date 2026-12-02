@@ -14,13 +14,13 @@ const url = process.env['OPERATIONS_TEST_DATABASE_URL'];
 describe.skipIf(!url)('staff invitations on real PostgreSQL', () => {
   const client = postgres(url ?? 'postgresql://localhost/unavailable', { max: 8 });
   const db = drizzle(client, { schema }); const permissions = new PermissionsService(db);
-  const identity = { ready: true, provision: vi.fn(), invite: vi.fn(), disable: vi.fn(), findOwned: vi.fn() };
+  const identity = { ready: true, provision: vi.fn(), invite: vi.fn(), disable: vi.fn(), findOwned: vi.fn(), deleteOwned: vi.fn() };
   const staff = new StaffInvitationsService(db, identity as unknown as StaffIdentityService, permissions);
   const strategy = new JwtStrategy(new ConfigService({ KEYCLOAK_URL: 'http://identity.test', KEYCLOAK_REALM: 'test', KEYCLOAK_CLIENT_ID: 'haip-api' }), permissions);
   let props: string[], caller: AuthUser, actor: any, callerId: string;
   const dto = () => ({ name: 'Synthetic invited staff', email: randomUUID() + '@example.invalid', roleKey: 'general_manager' as const, propertyIds: [props[0]!] });
   beforeEach(async () => {
-    vi.clearAllMocks(); identity.provision.mockImplementation(async () => randomUUID()); identity.invite.mockResolvedValue('sent'); identity.disable.mockResolvedValue(undefined); identity.findOwned.mockResolvedValue(undefined);
+    vi.clearAllMocks(); identity.provision.mockImplementation(async () => randomUUID()); identity.invite.mockResolvedValue('sent'); identity.disable.mockResolvedValue(undefined); identity.findOwned.mockResolvedValue(undefined); identity.deleteOwned.mockResolvedValue(undefined);
     props = [randomUUID(), randomUUID()]; callerId = randomUUID(); caller = { sub: randomUUID(), email: callerId + '@example.invalid', name: 'Synthetic administrator', roles: ['admin'] }; actor = { userId: callerId, userName: caller.name };
     for (const id of props) await db.insert(schema.properties).values({ id, name: 'Synthetic invitation property', code: id.slice(0,20), countryCode: 'GB', timezone: 'UTC', currencyCode: 'GBP', totalRooms: 1 });
     await db.insert(schema.users).values({ id: callerId, propertyId: props[0], keycloakSub: caller.sub, email: caller.email, name: caller.name, status: 'active' });
@@ -51,6 +51,7 @@ describe.skipIf(!url)('staff invitations on real PostgreSQL', () => {
     await staff.access(result.id,change,caller,actor); expect((await strategy.validate(claims)).propertyIds).toEqual([props[1]]); expect((await strategy.validate(claims)).roles).toEqual(['readonly']);
     await expect(staff.access(result.id,change,caller,actor)).rejects.toThrow('Reload');
     identity.disable.mockRejectedValueOnce(new Error('unavailable')); expect((await staff.disable(result.id,caller,actor)).identitySync).toBe('pending'); await expect(strategy.validate(claims)).rejects.toThrow('not active');
+    await expect(staff.remove(result.id,caller,actor)).rejects.toThrow('Finish disabling'); expect(identity.deleteOwned).not.toHaveBeenCalled();
     expect((await staff.disable(result.id,caller,actor)).identitySync).toBe('complete');
   });
   it('retains one durable record after delivery failure and reuses the subject on retry',async()=>{
@@ -79,5 +80,21 @@ describe.skipIf(!url)('staff invitations on real PostgreSQL', () => {
   });
   it('reconciles a provisioned but unlinked identity when disabling after a timeout',async()=>{
     identity.provision.mockRejectedValueOnce(new Error('timeout')); const result=await staff.create(dto(),caller,actor); const subject=randomUUID(); identity.findOwned.mockResolvedValueOnce(subject); await staff.disable(result.id,caller,actor); expect(identity.disable).toHaveBeenCalledWith(subject,result.id,result.email);
+  });
+  it('deletes only a fully disabled managed entry, retains its audit and permits reinvitation',async()=>{
+    const input=dto(); const account=await staff.create(input,caller,actor);
+    await expect(staff.remove(account.id,caller,actor)).rejects.toThrow('Disable staff access');
+    await staff.disable(account.id,caller,actor);
+    await expect(staff.remove(account.id,{...caller,roles:['general_manager']},actor)).rejects.toThrow('Staff administration');
+    expect(identity.deleteOwned).not.toHaveBeenCalled();
+    identity.deleteOwned.mockRejectedValueOnce(new Error('sign-in unavailable'));
+    await expect(staff.remove(account.id,caller,actor)).rejects.toThrow('sign-in unavailable');
+    expect(await staff.list(caller)).toHaveLength(1);
+    await staff.remove(account.id,caller,actor);
+    expect(await db.select().from(schema.users).where(eq(schema.users.id,account.id))).toHaveLength(0);
+    expect(await db.select().from(schema.userRoles).where(eq(schema.userRoles.userId,account.id))).toHaveLength(0);
+    expect((await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.entityId,account.id))).some(row=>row.description==='staff.invitation.deleted')).toBe(true);
+    const replacement=await staff.create(input,caller,actor);
+    expect(replacement.id).not.toBe(account.id);
   });
 });

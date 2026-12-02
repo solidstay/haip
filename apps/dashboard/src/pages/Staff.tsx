@@ -57,6 +57,15 @@ export default function Staff() {
       await refresh();
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
+  async function remove(account: StaffAccount) {
+    if (busy || !window.confirm(`Delete the disabled staff entry for ${account.name}? Their sign-in account will be removed. Existing audit history will be retained.`)) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await api.delete(`/v1/admin/staff/${account.id}`, config);
+      setMessage('Staff entry and sign-in account deleted. This email can be invited again.');
+      await refresh();
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
   if (options.isError || accounts.isError) return <section><h1 className="text-2xl font-semibold text-telivity-navy">Staff access</h1><p role="alert" className="my-4">Staff access could not be loaded.</p><button className={button} onClick={() => { options.refetch(); accounts.refetch(); }}>Try again</button></section>;
   if (!options.data || !accounts.data) return <section aria-busy="true"><h1 className="text-2xl font-semibold text-telivity-navy">Staff access</h1><p role="status" className="my-4 text-telivity-slate">Loading staff and available roles…</p></section>;
   const data = options.data;
@@ -96,7 +105,7 @@ export default function Staff() {
         <p className="mt-3 text-sm font-medium text-telivity-navy">{data.roles.find(r => r.key === account.roleKey)?.name ?? account.roleKey}</p><p className="mt-1 text-sm leading-6 text-telivity-slate">{account.roleKey === 'admin' ? 'All properties' : account.propertyIds.map(id => data.properties.find(p => p.id === id)?.name ?? 'Unavailable property').join(' · ')}</p>
         {account.sentAt && <p className="mt-2 text-xs text-telivity-slate">Last invitation: {new Date(account.sentAt).toLocaleString()}</p>}
         {account.error && <p className="mt-3 text-sm text-red-700">{account.error}</p>}
-        <div className="mt-4 flex flex-wrap gap-2">{account.status !== 'disabled' && <><button className={button} disabled={busy} onClick={() => start(account)}>Edit access</button>{account.status === 'invited' && <button className={button} disabled={busy || !data.configured} onClick={() => action(account, 'resend')}>Resend invitation</button>}<button className={button} disabled={busy} onClick={() => action(account, 'disable')}>Disable access</button></>}{account.status === 'disabled' && account.identitySync === 'pending' && <button className={button} disabled={busy} onClick={() => action(account, 'disable')}>Retry sign-in disable</button>}</div>
+        <div className="mt-4 flex flex-wrap gap-2">{account.status !== 'disabled' && <><button className={button} disabled={busy} onClick={() => start(account)}>Edit access</button>{account.status === 'invited' && <button className={button} disabled={busy || !data.configured} onClick={() => action(account, 'resend')}>Resend invitation</button>}<button className={button} disabled={busy} onClick={() => action(account, 'disable')}>Disable access</button></>}{account.status === 'disabled' && account.identitySync === 'pending' && <button className={button} disabled={busy} onClick={() => action(account, 'disable')}>Retry sign-in disable</button>}{account.status === 'disabled' && account.identitySync !== 'pending' && <button className={button + ' border-red-200 text-red-700 hover:bg-red-50'} disabled={busy} onClick={() => remove(account)}>Delete entry</button>}</div>
       </li>)}</ul>}
     </div>
   </section>;

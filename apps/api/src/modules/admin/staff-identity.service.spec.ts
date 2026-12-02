@@ -5,7 +5,7 @@ const config = new ConfigService({ KEYCLOAK_URL:'https://identity.test', KEYCLOA
 afterEach(()=>vi.unstubAllGlobals());
 function setup(responses: unknown[]) {
  const calls: {url:string;init?:RequestInit}[]=[];
- vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{calls.push({url:String(url),init});if(String(url).endsWith('/token'))return new Response(JSON.stringify({access_token:'test-token'}));const value=responses.shift();if(value instanceof Error)throw value;return new Response(JSON.stringify(value??{}));}));
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{calls.push({url:String(url),init});if(String(url).endsWith('/token'))return new Response(JSON.stringify({access_token:'test-token'}));const value=responses.shift();if(value instanceof Error)throw value;if(value instanceof Response)return value;return new Response(JSON.stringify(value??{}));}));
  return {service:new StaffIdentityService(config),calls};
 }
 describe('native staff identity ownership and email actions',()=>{
@@ -23,5 +23,16 @@ describe('native staff identity ownership and email actions',()=>{
  });
  it('does not disable a conflicting identity and sanitizes external failures',async()=>{
   const {service}=setup([[{id:'other',email:'staff@test.invalid'}],new Error('secret remote response')]);expect(await service.findOwned('local','staff@test.invalid')).toBeUndefined();await expect(service.disable('other','local','staff@test.invalid')).rejects.toThrow('could not complete');
+ });
+ it('deletes only the owned sign-in identity and tolerates a completed retry',async()=>{
+  const {service,calls}=setup([{id:'owned',email:'staff@test.invalid',attributes:{haip_staff_id:['local']}},new Response(null,{status:204}),new Response(null,{status:404})]);
+  await service.deleteOwned('owned','local','staff@test.invalid');
+  await service.deleteOwned('owned','local','staff@test.invalid');
+  expect(calls.filter(c=>c.init?.method==='DELETE')).toHaveLength(1);
+ });
+ it('refuses to delete an identity that is not owned by this staff record',async()=>{
+  const {service,calls}=setup([{id:'other',email:'staff@test.invalid',attributes:{haip_staff_id:['other-local']}}]);
+  await expect(service.deleteOwned('other','local','staff@test.invalid')).rejects.toThrow('already has');
+  expect(calls.some(c=>c.init?.method==='DELETE')).toBe(false);
  });
 });
