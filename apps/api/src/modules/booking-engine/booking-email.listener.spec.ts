@@ -68,7 +68,7 @@ describe('booking mail presentation', () => {
   });
 
   it('uses a property-local human deadline for manual holds but sends no manual email for Card Checkout', async () => {
-    vi.stubEnv('BOOKING_TRANSACTIONAL_EMAILS', 'true'); vi.stubEnv('STRIPE_MODE', 'mock');
+    vi.stubEnv('BOOKING_TRANSACTIONAL_EMAILS', 'true'); vi.stubEnv('STRIPE_MODE', 'test');
     const noHold = fixture(); await noHold.listener.created(event); expect(noHold.send).not.toHaveBeenCalled();
     const hold = new Date('2030-07-01T12:00:00Z');
     const card = fixture({ hold, checkout: true }); await card.listener.created(event); expect(card.send).not.toHaveBeenCalled();

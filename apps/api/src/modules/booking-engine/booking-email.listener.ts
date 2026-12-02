@@ -50,7 +50,7 @@ export class BookingEmailListener {
         imageUrl = photo?.url ?? null;
         imageAlt = photo?.altText ?? null;
       } catch { this.logger.warn({ event: 'booking_email_image_unavailable', propertyId: event.propertyId }); }
-      const staging = process.env['STRIPE_MODE'] === 'mock';
+      const staging = process.env['STRIPE_MODE'] !== 'live';
       const { text, html } = bookingEmailContent({
         subject, property: row.property, stay: row.reservation,
         confirmation: row.booking.confirmationNumber, imageUrl, imageAlt, staging,
