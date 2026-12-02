@@ -22,6 +22,7 @@ vi.mock('../../context/AuthContext', () => ({
 
 describe('Sidebar', () => {
   beforeEach(() => {
+    window.history.replaceState({}, '', '/');
     auth.propertyId = null;
     auth.permissions = new Set([
       'dashboard.view',
@@ -49,11 +50,46 @@ describe('Sidebar', () => {
     ]);
   });
 
-  it('preserves property scope in ordinary links and existing tab queries', () => {
+  it('preserves property scope in ordinary links and nested settings links', async () => {
     auth.propertyId = 'property-a';
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Reservations' })).toHaveAttribute('href', '/reservations?propertyId=property-a');
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('link', { name: 'Users & Roles' })).toHaveAttribute('href', '/settings?tab=users&propertyId=property-a');
+    expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute('href', '/integrations?propertyId=property-a');
+    expect(screen.getByRole('link', { name: 'Data Import' })).toHaveAttribute('href', '/import?propertyId=property-a');
+  });
+
+  it('nests related administration links in an accessible settings disclosure', async () => {
+    renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
+    const toggle = screen.getByRole('button', { name: 'Settings' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: 'Users & Roles' })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    for (const name of ['Users & Roles', 'Integrations', 'Data Import']) {
+      expect(screen.getByRole('link', { name }).closest('ul')).toHaveAttribute('id', 'settings-subnav');
+    }
+    await userEvent.click(toggle);
+    expect(screen.queryByRole('link', { name: 'Users & Roles' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Users & Roles reachable without the broader settings permission', async () => {
+    auth.permissions.delete('settings.manage');
+    renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
+    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('link', { name: 'Users & Roles' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Integrations' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Data Import' })).not.toBeInTheDocument();
+  });
+
+  it('opens the group on a settings child route and marks that child current', () => {
+    window.history.replaceState({}, '', '/settings?tab=users');
+    renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Users & Roles' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
   });
 
   it('keeps an explicit portfolio choice in navigation links', () => {

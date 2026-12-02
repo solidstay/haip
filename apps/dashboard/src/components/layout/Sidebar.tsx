@@ -1,5 +1,6 @@
 import { useDashboardFeatures } from '../../context/DashboardFeaturesContext';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   ConciergeBell,
@@ -26,6 +27,7 @@ import {
   Calculator,
   ReceiptText,
   ClipboardList,
+  ChevronDown,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -78,14 +80,17 @@ const NAV_SECTIONS: NavSection[] = [
       { to: '/night-audit', icon: Moon, labelKey: 'nav.nightAudit', permission: 'nightaudit.run' },
       { to: '/reports', icon: BarChart3, labelKey: 'nav.reports', permission: 'reports.view' },
       { to: '/channels', icon: Radio, labelKey: 'nav.channels', permission: 'channels.manage' },
-      { to: '/integrations', icon: Plug, labelKey: 'nav.integrations', permission: 'settings.manage' },
       { to: '/communications', icon: Mail, labelKey: 'nav.communications', permission: 'communications.manage' },
       { to: '/reviews', icon: MessageSquare, labelKey: 'nav.reviews', permission: 'reviews.manage' },
-      { to: '/settings?tab=users', icon: ShieldCheck, labelKey: 'nav.usersRoles', permission: 'admin.users.manage' },
-      { to: '/import', icon: Upload, labelKey: 'nav.import', permission: 'settings.manage' },
-      { to: '/settings', icon: Settings, labelKey: 'nav.settings', permission: 'settings.manage' },
     ],
   },
+];
+
+const SETTINGS_ITEM: NavItem = { to: '/settings', icon: Settings, labelKey: 'nav.settings', permission: 'settings.manage' };
+const SETTINGS_CHILDREN: NavItem[] = [
+  { to: '/settings?tab=users', icon: ShieldCheck, labelKey: 'nav.usersRoles', permission: 'admin.users.manage' },
+  { to: '/integrations', icon: Plug, labelKey: 'nav.integrations', permission: 'settings.manage' },
+  { to: '/import', icon: Upload, labelKey: 'nav.import', permission: 'settings.manage' },
 ];
 
 interface SidebarProps {
@@ -109,6 +114,20 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const { hasFeature, showLink } = useDashboardFeatures();
   const { t } = useTranslation();
   const { propertyId, isPortfolioMode, properties } = useProperty();
+  const { pathname, search } = useLocation();
+  const isSettingsGroupActive = pathname === '/settings' || pathname.startsWith('/settings/') || pathname === '/integrations' || pathname === '/import';
+  const [settingsExpanded, setSettingsExpanded] = useState(isSettingsGroupActive);
+
+  useEffect(() => {
+    if (isSettingsGroupActive) setSettingsExpanded(true);
+  }, [isSettingsGroupActive]);
+
+  const scopedTo = (to: string) => propertyId
+    ? `${to}${to.includes('?') ? '&' : '?'}propertyId=${encodeURIComponent(propertyId)}`
+    : to;
+  const settingsVisible = isItemVisible(SETTINGS_ITEM, hasPermission, hasRole) && showLink(SETTINGS_ITEM.to);
+  const settingsChildren = SETTINGS_CHILDREN.filter((item) => isItemVisible(item, hasPermission, hasRole) && showLink(item.to));
+  const activeSettingsTab = new URLSearchParams(search).get('tab');
 
   const activeProperty = isPortfolioMode
     ? null
@@ -179,7 +198,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               {section.items.map(({ to, icon: Icon, labelKey }) => (
                 <NavLink
                   key={to}
-                  to={propertyId ? `${to}${to.includes('?') ? '&' : '?'}propertyId=${encodeURIComponent(propertyId)}` : to}
+                  to={scopedTo(to)}
                   end={to === '/'}
                   onClick={onClose}
                   className={({ isActive }) =>
@@ -196,6 +215,62 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               ))}
             </div>
           ))}
+          {(settingsVisible || settingsChildren.length > 0) && (
+            <div className="mt-1">
+              <div className={`flex items-center ${isSettingsGroupActive ? 'bg-telivity-teal/15 text-telivity-teal border-r-3 border-telivity-teal' : 'text-white/70 hover:text-white hover:bg-white/5'}`}>
+                {settingsVisible ? (
+                  <Link
+                    to={scopedTo(SETTINGS_ITEM.to)}
+                    onClick={() => { setSettingsExpanded(true); onClose(); }}
+                    aria-current={pathname === '/settings' && !['users', 'roles'].includes(activeSettingsTab ?? '') ? 'page' : undefined}
+                    className="flex flex-1 items-center gap-3 px-6 py-2.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
+                  >
+                    <Settings size={18} aria-hidden="true" />
+                    {t(SETTINGS_ITEM.labelKey)}
+                  </Link>
+                ) : (
+                  <span className="flex flex-1 items-center gap-3 px-6 py-2.5 text-sm font-medium">
+                    <Settings size={18} aria-hidden="true" />
+                    {t(SETTINGS_ITEM.labelKey)}
+                  </span>
+                )}
+                {settingsChildren.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label={t(SETTINGS_ITEM.labelKey)}
+                    aria-expanded={settingsExpanded}
+                    aria-controls="settings-subnav"
+                    onClick={() => setSettingsExpanded((expanded) => !expanded)}
+                    className="mr-3 rounded p-2 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                  >
+                    <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${settingsExpanded ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
+              </div>
+              {settingsChildren.length > 0 && (
+                <ul id="settings-subnav" hidden={!settingsExpanded} className="ml-9 border-l border-white/20 py-1">
+                  {settingsChildren.map(({ to, icon: Icon, labelKey }) => {
+                    const active = to.startsWith('/settings?')
+                      ? pathname === '/settings' && ['users', 'roles'].includes(activeSettingsTab ?? '')
+                      : pathname === to || pathname.startsWith(`${to}/`);
+                    return (
+                      <li key={to}>
+                        <Link
+                          to={scopedTo(to)}
+                          onClick={onClose}
+                          aria-current={active ? 'page' : undefined}
+                          className={`flex items-center gap-2 px-4 py-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white ${active ? 'font-semibold text-telivity-teal' : 'text-white/70 hover:bg-white/5 hover:text-white'}`}
+                        >
+                          <Icon size={15} aria-hidden="true" />
+                          {t(labelKey)}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </nav>
 
         <div className="px-6 py-4 border-t border-white/10 text-xs text-telivity-mid-grey">
