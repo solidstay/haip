@@ -1,6 +1,6 @@
 import { Injectable, Inject, NotFoundException } from '@nestjs/common';
-import { eq, ilike, or, and, sql, inArray } from 'drizzle-orm';
-import { guests, reservations, reservationGuests, auditLogs } from '@telivityhaip/database';
+import { eq, ilike, or, and, sql, inArray, desc } from 'drizzle-orm';
+import { guests, reservations, reservationGuests, bookings, rooms, auditLogs } from '@telivityhaip/database';
 import { DRIZZLE } from '../../database/database.module';
 import { actorFields, type AuditActor } from '../../common/audit/audit-actor';
 import { CreateGuestDto } from './dto/create-guest.dto';
@@ -86,6 +86,34 @@ export class GuestService {
       throw new NotFoundException(`Guest ${id} not found`);
     }
     return guest;
+  }
+
+  async listStays(id: string, propertyId: string) {
+    // Apply the same property and erasure checks as the guest profile. Only
+    // return this property's reservations, including accompanying occupants.
+    await this.findById(id, propertyId);
+    return this.db
+      .select({
+        id: reservations.id,
+        confirmationNumber: bookings.confirmationNumber,
+        arrivalDate: reservations.arrivalDate,
+        departureDate: reservations.departureDate,
+        status: reservations.status,
+        roomNumber: rooms.number,
+      })
+      .from(reservations)
+      .innerJoin(bookings, and(eq(bookings.id, reservations.bookingId), eq(bookings.propertyId, propertyId)))
+      .leftJoin(rooms, and(eq(rooms.id, reservations.roomId), eq(rooms.propertyId, propertyId)))
+      .where(and(
+        eq(reservations.propertyId, propertyId),
+        or(
+          eq(reservations.guestId, id),
+          inArray(reservations.id, this.db.select({ id: reservationGuests.reservationId })
+            .from(reservationGuests)
+            .where(and(eq(reservationGuests.guestId, id), eq(reservationGuests.propertyId, propertyId)))),
+        ),
+      ))
+      .orderBy(desc(reservations.arrivalDate), desc(reservations.createdAt));
   }
 
   async update(id: string, propertyId: string, dto: UpdateGuestDto) {

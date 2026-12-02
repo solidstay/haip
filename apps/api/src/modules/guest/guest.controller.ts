@@ -50,6 +50,17 @@ export class GuestController {
     return this.guestService.findById(id, propertyId);
   }
 
+  @Get(':id/stays')
+  @ApiOperation({ summary: 'List guest stay history at a property' })
+  @ApiResponse({ status: 200, description: 'Property-scoped stay history' })
+  @ApiResponse({ status: 404, description: 'Guest not found at this property' })
+  getGuestStays(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    return this.guestService.listStays(id, propertyId);
+  }
+
   @Post()
   @RequirePermissions('guests.write')
   @ApiOperation({ summary: 'Create new guest profile' })
