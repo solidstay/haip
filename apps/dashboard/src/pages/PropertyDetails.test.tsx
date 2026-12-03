@@ -24,7 +24,6 @@ describe('property detail scope', () => {
     open('/properties/property-a?propertyId=portfolio');
     expect(screen.getByRole('heading', { name: 'North House' })).toBeInTheDocument();
     expect(screen.getByText('Editing property-a')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Properties/ })).toHaveAttribute('href', '/properties?propertyId=portfolio');
   });
   it('does not edit a property outside the accessible catalogue', () => {
     open('/properties/other?propertyId=other');

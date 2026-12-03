@@ -2,51 +2,66 @@ import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useProperty } from '../../context/PropertyContext';
 
-const sections: Record<string, string> = {
-  properties: 'Properties', 'front-desk': 'Front desk', 'booking-requests': 'Booking requests',
-  reservations: 'Reservations', guests: 'Guests', rooms: 'Rooms', housekeeping: 'Housekeeping',
-  folios: 'Folios & billing', groups: 'Groups', commercial: 'Commercial', cashier: 'Cashier',
-  'house-accounts': 'House accounts', accounting: 'Accounting', tax: 'Tax',
-  'rate-plans': 'Rate plans', revenue: 'Revenue management', 'night-audit': 'Night audit',
-  reports: 'Reports', channels: 'Channels', integrations: 'Integrations',
-  communications: 'Communications', reviews: 'Reviews', settings: 'Property settings', import: 'Data import',
-};
+type Crumb = { label: string; href?: string };
 
-const details: Record<string, string> = {
-  new: 'Add property', calendar: 'Calendar', users: 'Property users', roles: 'Property roles',
-  'booking-engine': 'Booking engine', webhooks: 'Webhooks', ical: 'iCal calendars',
-};
-
+/** Show only routes whose parent page actually opens the current page. */
 export default function PageBreadcrumbs() {
   const { pathname } = useLocation();
-  const { propertyId, isPortfolioMode, properties } = useProperty();
-  const segments = pathname.split('/').filter(Boolean);
-  if (!segments.length) return null;
-
+  const { propertyId, properties } = useProperty();
+  const parts = pathname.split('/').filter(Boolean);
   const scope = propertyId ?? 'portfolio';
-  const active = properties.find(property => property.id === propertyId);
-  const section = segments[0];
-  const sectionLabel = sections[section] ?? 'Workspace';
-  const sectionHref = `/${section}?propertyId=${encodeURIComponent(scope)}`;
-  const last = segments.at(-1)!;
-  const property = section === 'properties' && segments.length === 2
-    ? properties.find(item => item.id === last) : null;
-  const leafLabel = property?.name ?? details[last] ?? (segments.length > 1 ? 'Details' : sectionLabel);
+  const selected = properties.find(property => property.id === propertyId);
+  const scoped = (path: string) => `${path}?propertyId=${encodeURIComponent(scope)}`;
+  let trail: Crumb[] | null = null;
 
+  if (parts[0] === 'properties' && parts.length === 2) {
+    const property = properties.find(item => item.id === parts[1]);
+    if (parts[1] === 'new' || property) {
+      trail = [
+        { label: 'Properties', href: scoped('/properties') },
+        { label: property?.name ?? 'Add property' },
+      ];
+    }
+  } else if (parts[0] === 'settings' && parts[1] === 'booking-engine' && selected) {
+    trail = [
+      { label: selected.name, href: scoped(`/properties/${encodeURIComponent(selected.id)}`) },
+      { label: 'Booking engine' },
+    ];
+  } else if (parts[0] === 'rooms' && parts[1] === 'types' && parts.length === 3) {
+    trail = [
+      { label: 'Room types', href: scoped('/rooms/types') },
+      { label: 'Room type details' },
+    ];
+  } else if (parts.length === 2) {
+    const section = parts[0];
+    const leaf = parts[1];
+    const labels: Record<string, [string, string]> = {
+      'booking-requests': ['Booking requests', 'Booking request'],
+      guests: ['Guests', 'Guest details'],
+      rooms: ['Rooms', 'Room details'],
+      'rate-plans': ['Rate plans', 'Rate plan details'],
+      channels: ['Channels', leaf === 'ical' ? 'iCal calendars' : leaf === 'rate-parity' ? 'Rate parity' : 'Channel details'],
+      reservations: ['Reservations', leaf === 'calendar' ? 'Calendar' : leaf === 'unassigned' ? 'Unassigned bookings' : 'Reservation details'],
+    };
+    if (section === 'rooms' && leaf === 'types') return null;
+    if (section === 'rate-plans' && leaf === 'policies') return null;
+    if (labels[section]) {
+      trail = [
+        { label: labels[section][0], href: scoped(`/${section}`) },
+        { label: labels[section][1] },
+      ];
+    }
+  }
+
+  if (!trail) return null;
   return (
     <nav aria-label="Breadcrumb" className="mb-3 text-xs text-telivity-slate sm:text-sm">
       <ol className="flex flex-wrap items-center gap-1.5">
-        <li><Link to="/properties?propertyId=portfolio" className="hover:text-telivity-teal hover:underline">All properties</Link></li>
-        <li aria-hidden="true"><ChevronRight size={14} /></li>
-        {!isPortfolioMode && active && <>
-          <li><Link to={`/properties/${encodeURIComponent(active.id)}?propertyId=${encodeURIComponent(active.id)}`} className="hover:text-telivity-teal hover:underline">{active.name}</Link></li>
-          <li aria-hidden="true"><ChevronRight size={14} /></li>
-        </>}
-        {segments.length > 1 ? <>
-          <li><Link to={sectionHref} className="hover:text-telivity-teal hover:underline">{sectionLabel}</Link></li>
-          <li aria-hidden="true"><ChevronRight size={14} /></li>
-          <li aria-current="page" className="font-medium text-telivity-navy">{leafLabel}</li>
-        </> : <li aria-current="page" className="font-medium text-telivity-navy">{sectionLabel}</li>}
+        {trail.map((crumb, index) => <li key={`${crumb.label}-${index}`} className="flex items-center gap-1.5">
+          {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
+          {crumb.href ? <Link to={crumb.href} className="hover:text-telivity-teal hover:underline">{crumb.label}</Link>
+            : <span aria-current="page" className="font-medium text-telivity-navy">{crumb.label}</span>}
+        </li>)}
       </ol>
     </nav>
   );
