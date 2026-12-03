@@ -24,4 +24,10 @@ describe('portfolio breadcrumbs', () => {
     expect(screen.getByRole('link', { name: 'North House' })).toHaveAttribute('href', '/properties/property-a?propertyId=property-a');
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('All propertiesNorth HouseRooms');
   });
+  it('labels property settings and local user scope clearly', () => {
+    scope.id = 'property-a';
+    render(<MemoryRouter initialEntries={['/settings/users?propertyId=property-a']}><PageBreadcrumbs /></MemoryRouter>);
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('All propertiesNorth HouseProperty settingsProperty users');
+    expect(screen.getByRole('link', { name: 'All properties' })).toHaveAttribute('href', '/properties?propertyId=portfolio');
+  });
 });

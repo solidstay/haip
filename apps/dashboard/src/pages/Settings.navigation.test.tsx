@@ -12,7 +12,6 @@ describe('Hidden settings navigation', () => {
     window.history.replaceState({}, '', `/settings/${tab}?propertyId=property-a`);
     renderWithProviders(<Settings />);
     expect(screen.getByText(content)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'North House' })).toHaveAttribute('href', '/properties/property-a?propertyId=portfolio');
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
   it('explains the property scope and links administrators to staff access', () => {

@@ -9,11 +9,11 @@ const sections: Record<string, string> = {
   'house-accounts': 'House accounts', accounting: 'Accounting', tax: 'Tax',
   'rate-plans': 'Rate plans', revenue: 'Revenue management', 'night-audit': 'Night audit',
   reports: 'Reports', channels: 'Channels', integrations: 'Integrations',
-  communications: 'Communications', reviews: 'Reviews', settings: 'Settings', import: 'Data import',
+  communications: 'Communications', reviews: 'Reviews', settings: 'Property settings', import: 'Data import',
 };
 
 const details: Record<string, string> = {
-  new: 'Add property', calendar: 'Calendar', users: 'Users', roles: 'Roles',
+  new: 'Add property', calendar: 'Calendar', users: 'Property users', roles: 'Property roles',
   'booking-engine': 'Booking engine', webhooks: 'Webhooks', ical: 'iCal calendars',
 };
 

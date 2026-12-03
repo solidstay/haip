@@ -34,15 +34,6 @@ export default function Settings() {
     : section === 'roles' ? t('settings.propertyRoles')
       : t(`settings.tabs.${section === 'booking-engine' ? 'bookingEngine' : section}`);
   return <section>
-    <nav aria-label="Breadcrumb" className="mb-4 text-sm text-telivity-slate">
-      <ol className="flex flex-wrap items-center gap-2">
-        <li><Link to="/properties?propertyId=portfolio" className="hover:underline">{t('header.allProperties', { defaultValue: 'All Properties' })}</Link></li>
-        <li aria-hidden="true">/</li>
-        <li><Link to={`/properties/${encodeURIComponent(propertyId)}?propertyId=portfolio`} className="hover:underline">{propertyName}</Link></li>
-        <li aria-hidden="true">/</li>
-        <li aria-current="page" className="font-medium text-telivity-navy">{sectionName}</li>
-      </ol>
-    </nav>
     <div className="mb-2 flex items-center gap-3">
       <SettingsIcon size={24} className="text-telivity-teal" aria-hidden="true" />
       <h1 className="text-2xl font-semibold text-telivity-navy">{sectionName}</h1>
