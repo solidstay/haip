@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addDays, format } from 'date-fns';
 import { api } from '../../lib/api';
@@ -12,6 +12,7 @@ import { AccommodationForm } from '../property/AccommodationEditor';
 import CleaningFeeEditor from '../property/CleaningFeeEditor';
 import { RateTermsEditor } from '../property/BookingTermsEditor';
 import { control, Field, errorMessage } from '../property/PropertyEditor';
+import { editorPageWidth } from '../layout/pageWidth';
 
 type Row = Record<string, any>;
 const unwrap = (response: any) => response.data.data ?? response.data;
@@ -23,6 +24,15 @@ const transitions: Record<string, string[]> = {
   inspected: ['guest_ready', 'out_of_order'], guest_ready: ['occupied', 'out_of_order'],
   occupied: ['vacant_dirty'], out_of_order: ['vacant_dirty'], out_of_service: ['vacant_dirty'],
 };
+const ROOM_TABS = [
+  { id: 'details', label: 'Details & amenities' },
+  { id: 'photos', label: 'Photos' },
+  { id: 'rates', label: 'Rates' },
+  { id: 'cleaning-fee', label: 'Cleaning fee' },
+  { id: 'bookings', label: 'Availability & bookings' },
+  { id: 'operations', label: 'Housekeeping & operations' },
+] as const;
+type RoomTab = (typeof ROOM_TABS)[number]['id'];
 
 export default function RoomDetails() {
   const { propertyId } = useProperty();
@@ -45,39 +55,52 @@ export default function RoomDetails() {
 }
 
 function RoomPage({ propertyId, room, listing, shared }: { propertyId: string; room: Row; listing: Row; shared: boolean }) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { hasRole, hasPermission } = useAuth();
   const canManagePhotos = hasRole('admin', 'general_manager', 'front_desk');
   const ownPhotos = useMediaList(propertyId, 'room', room.id);
   const canReadFees = hasPermission('ops.read') && hasPermission('services.read');
   const canReadRates = hasPermission('rateplans.read');
   const canReadBookings = hasPermission('reservations.read');
-  return <div className="mx-auto max-w-6xl min-w-0 space-y-6">
+  const tabs = ROOM_TABS.filter(tab => tab.id !== 'rates' || canReadRates)
+    .filter(tab => tab.id !== 'cleaning-fee' || canReadFees)
+    .filter(tab => tab.id !== 'bookings' || canReadBookings);
+  const hash = location.hash.slice(1);
+  const activeTab: RoomTab = tabs.some(tab => tab.id === hash) ? hash as RoomTab : 'details';
+  const selectTab = (tab: RoomTab) => navigate({ pathname: location.pathname, search: location.search, hash: `#${tab}` }, { preventScrollReset: true });
+  return <div className={`${editorPageWidth} space-y-6`}>
     <header>
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm">
-        <Link className={link} to="/properties">Properties</Link><span aria-hidden="true">/</span>
-        <Link className={link} to={`/rooms?propertyId=${propertyId}`}>Rooms</Link><span aria-hidden="true">/</span><span aria-current="page">{listing.name}</span>
-      </nav>
-      <h1 className="mt-2 break-words text-2xl font-semibold text-telivity-navy">{listing.name}</h1>
+      <h1 className="break-words text-2xl font-semibold text-telivity-navy">{listing.name}</h1>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-telivity-slate"><span>Room {room.number}</span><StatusBadge status={room.status} />{listing.maxOccupancy && <span>Up to {listing.maxOccupancy} guests</span>}</div>
-      <nav aria-label="Room sections" className="mt-4 flex flex-wrap gap-x-5 gap-y-1 border-y border-gray-200 py-1 text-sm">
-        <a className={link} href="#room-photos">Photos</a><a className={link} href="#room-details">Details & amenities</a>
-        {canReadRates && <a className={link} href="#room-rates">Rates</a>}{canReadFees && <a className={link} href="#room-cleaning-fee">Cleaning fee</a>}
-        {canReadBookings && <a className={link} href="#room-bookings">Availability & bookings</a>}<a className={link} href="#room-operations">Housekeeping & operations</a>
-      </nav>
     </header>
     {shared && <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">This listing is shared by multiple rooms. Photos, descriptions, rates and cleaning fees apply to all rooms in the listing. Operational settings apply only to room {room.number}.</p>}
-    <section id="room-photos" className={card}>
+    <div role="tablist" aria-label="Room detail sections" className="flex gap-1 overflow-x-auto border-b border-gray-200" onKeyDown={event => {
+      const index = tabs.findIndex(tab => tab.id === activeTab);
+      const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+        : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
+          : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+      if (next >= 0) {
+        event.preventDefault();
+        const tab = tabs[next].id;
+        selectTab(tab);
+        requestAnimationFrame(() => document.getElementById(`room-tab-${tab}`)?.focus());
+      }
+    }}>
+      {tabs.map(tab => <button key={tab.id} id={`room-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`room-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => selectTab(tab.id)} className={`min-h-[44px] shrink-0 border-b-2 px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-telivity-teal ${activeTab === tab.id ? 'border-telivity-teal text-telivity-navy' : 'border-transparent text-telivity-slate hover:text-telivity-navy'}`}>{tab.label}</button>)}
+    </div>
+    <section id="room-panel-details" role="tabpanel" aria-labelledby="room-tab-details" tabIndex={0} hidden={activeTab !== 'details'}><AccommodationForm row={listing} propertyId={propertyId} unit={false} embedded /></section>
+    <section id="room-panel-photos" role="tabpanel" aria-labelledby="room-tab-photos" tabIndex={0} hidden={activeTab !== 'photos'} className={card}>
       <h2 className="mb-2 text-lg font-semibold text-telivity-navy">Room photos</h2>
       <p className="mb-4 text-sm text-telivity-slate">These photos appear on this room’s guest listing.</p>
       <MediaGallery propertyId={propertyId} ownerType="room_type" ownerId={listing.id} canManage={canManagePhotos} />
       {ownPhotos.isError && <p role="alert">Could not load additional room photos. <button className="underline" onClick={() => ownPhotos.refetch()}>Try again</button></p>}
       {!!ownPhotos.data?.length && <div className="mt-6 border-t border-gray-200 pt-4"><h3 className="mb-2 font-semibold">Additional operational photos</h3><p className="mb-4 text-sm text-telivity-slate">Photos attached directly to this physical room.</p><MediaGallery propertyId={propertyId} ownerType="room" ownerId={room.id} canManage={canManagePhotos} /></div>}
     </section>
-    <section id="room-details"><AccommodationForm row={listing} propertyId={propertyId} unit={false} embedded /></section>
-    {canReadRates && <section id="room-rates"><RoomRates propertyId={propertyId} roomTypeId={listing.id} /></section>}
-    {canReadFees && <section id="room-cleaning-fee"><CleaningFeeEditor roomTypeId={listing.id} embedded /></section>}
-    {canReadBookings && <section id="room-bookings"><RoomBookings propertyId={propertyId} room={room} shared={shared} /></section>}
-    <section id="room-operations" className="space-y-4">
+    {canReadRates && <section id="room-panel-rates" role="tabpanel" aria-labelledby="room-tab-rates" tabIndex={0} hidden={activeTab !== 'rates'}><RoomRates propertyId={propertyId} roomTypeId={listing.id} /></section>}
+    {canReadFees && <section id="room-panel-cleaning-fee" role="tabpanel" aria-labelledby="room-tab-cleaning-fee" tabIndex={0} hidden={activeTab !== 'cleaning-fee'}><CleaningFeeEditor roomTypeId={listing.id} embedded /></section>}
+    {canReadBookings && <section id="room-panel-bookings" role="tabpanel" aria-labelledby="room-tab-bookings" tabIndex={0} hidden={activeTab !== 'bookings'}><RoomBookings propertyId={propertyId} room={room} shared={shared} /></section>}
+    <section id="room-panel-operations" role="tabpanel" aria-labelledby="room-tab-operations" tabIndex={0} hidden={activeTab !== 'operations'} className="space-y-4">
       <RoomStatus propertyId={propertyId} room={room} />
       <details className={card}><summary className="cursor-pointer py-2 font-semibold text-telivity-navy">Advanced operational details</summary><p className="my-3 text-sm text-telivity-slate">Internal room label, building, location and physical-room overrides.</p><AccommodationForm row={room} propertyId={propertyId} unit embedded /></details>
     </section>

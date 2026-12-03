@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useProperty } from '../../context/PropertyContext';
 import MediaGallery from '../media/MediaGallery';
+import { editorPageWidth } from '../layout/pageWidth';
 import {
   control,
   Field,
@@ -174,7 +175,7 @@ export function AccommodationForm({
     }
   }
   return (
-    <div className="min-w-0">
+    <div className={embedded ? 'min-w-0' : editorPageWidth}>
       {!embedded && <>
       <Link
         to={`/${path}?propertyId=${propertyId}`}

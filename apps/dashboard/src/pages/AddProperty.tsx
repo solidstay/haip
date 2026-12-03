@@ -10,6 +10,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useProperty } from '../context/PropertyContext';
 import type { PropertySummary } from '../lib/property-types';
+import { editorPageWidth } from '../components/layout/pageWidth';
 
 type PropertyForm = {
   name: string; code: string; countryCode: string; timezone: string;
@@ -44,7 +45,7 @@ export default function AddProperty() {
     else if (focusNewForm.current) { setFocus('name'); focusNewForm.current = false; }
   }, [isSubmitting, errors.code, requestError, created, setFocus]);
 
-  if (!hasRole('admin')) return <section className="max-w-2xl">
+  if (!hasRole('admin')) return <section className={editorPageWidth}>
     <h1 className="text-2xl font-semibold text-telivity-navy">{t('addProperty.title')}</h1>
     <p role="alert" className="mt-3 text-telivity-slate">{t('addProperty.adminOnly')}</p>
   </section>;
@@ -104,7 +105,7 @@ export default function AddProperty() {
 
   if (created) {
     const query = `?propertyId=${encodeURIComponent(created.id)}`;
-    return <section className="w-full max-w-3xl rounded-xl border border-gray-200 bg-white p-5 sm:p-8">
+    return <section className={`${editorPageWidth} rounded-xl border border-gray-200 bg-white p-5 sm:p-8`}>
       <h1 ref={successHeading} tabIndex={-1} className="break-words text-2xl font-semibold text-telivity-navy">{t('addProperty.created', { name: created.name })}</h1>
       <p className="mt-3 text-telivity-slate">{t('addProperty.nextSteps')}</p>
       <div className="mt-6 flex flex-wrap gap-3">
@@ -118,7 +119,7 @@ export default function AddProperty() {
     </section>;
   }
 
-  return <section className="w-full max-w-3xl">
+  return <section className={editorPageWidth}>
     <h1 className="text-2xl font-semibold text-telivity-navy">{t('addProperty.title')}</h1>
     <p className="mt-2 max-w-2xl text-sm leading-6 text-telivity-slate">{t('addProperty.description')}</p>
     <form noValidate onSubmit={submit} aria-busy={isSubmitting} className="mt-6 rounded-xl border border-gray-200 bg-white p-5 sm:p-8">
@@ -138,7 +139,7 @@ export default function AddProperty() {
         <div className="grid gap-5 sm:grid-cols-2">
           {reference('countryCode', 'Country', countryOptions)}
           {reference('timezone', 'Timezone', timezoneOptions)}
-          <div className="sm:col-span-2"><AddressLookup countryCode={countryCode} disabled={isSubmitting} onSelect={item => {
+          <div className="sm:col-span-2 sm:max-w-xl"><AddressLookup countryCode={countryCode} disabled={isSubmitting} onSelect={item => {
             setValue('addressLine1', item.addressLine1 ?? '', { shouldDirty: true });
             setValue('city', item.city ?? '', { shouldDirty: true });
             setValue('stateProvince', item.stateProvince ?? '', { shouldDirty: true });

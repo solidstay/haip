@@ -47,7 +47,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       <Sidebar mobileOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex min-h-screen flex-col lg:ml-60">
         <Header onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex flex-1 flex-col p-3 sm:p-4 lg:p-6"><PageBreadcrumbs />{failed && <div role="alert" className="mb-4 rounded-lg border border-gray-300 bg-white p-4 text-sm"><p>{t('adminFeatures.loadFailed')}</p><button className="mt-2 min-h-[44px] underline" onClick={reload}>{t('adminFeatures.retry')}</button></div>}{children}</main>
+        <main className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col p-3 sm:p-4 lg:p-6"><PageBreadcrumbs />{failed && <div role="alert" className="mb-4 rounded-lg border border-gray-300 bg-white p-4 text-sm"><p>{t('adminFeatures.loadFailed')}</p><button className="mt-2 min-h-[44px] underline" onClick={reload}>{t('adminFeatures.retry')}</button></div>}{children}</main>
       </div>
     </div>
   );

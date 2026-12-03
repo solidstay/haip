@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import RoomDetails from './RoomDetails';
+import PageBreadcrumbs from '../layout/PageBreadcrumbs';
 import { api } from '../../lib/api';
-vi.mock('../../context/PropertyContext', () => ({ useProperty: () => ({ propertyId: 'property-1', currencyCode: 'GBP' }) }));
+vi.mock('../../context/PropertyContext', () => ({ useProperty: () => ({ propertyId: 'property-1', currencyCode: 'GBP', properties: [] }) }));
 let allowed = true;
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ hasRole: (...roles: string[]) => allowed && roles.includes('admin'), hasPermission: () => allowed }) }));
 vi.mock('../../lib/api', () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() } }));
@@ -15,7 +16,7 @@ const room = { id: 'room-1', number: '101', roomTypeId: 'type-1', status: 'vacan
 const listing = { id: 'type-1', name: 'Garden room', maxOccupancy: 2, defaultOccupancy: 2, code: 'GARDEN', bedCount: 1, sortOrder: 0, amenities: ['WiFi'] };
 let shared = false;
 function open() { const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<MemoryRouter initialEntries={['/rooms/room-1']}><QueryClientProvider client={client}><Routes><Route path="/rooms/:id" element={<RoomDetails />} /><Route path="/rooms" element={<p>Room list</p>} /></Routes></QueryClientProvider></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={['/rooms/room-1']}><QueryClientProvider client={client}><PageBreadcrumbs /><Routes><Route path="/rooms/:id" element={<RoomDetails />} /><Route path="/rooms" element={<p>Room list</p>} /></Routes></QueryClientProvider></MemoryRouter>);
 }
 beforeEach(() => {
   vi.clearAllMocks(); allowed = true; shared = false;
@@ -37,11 +38,16 @@ describe('Individual room page', () => {
   it('uses listing photos, only matching rates and paginated bookings, including an unassigned sole-room booking', async () => {
     open();
     expect(await screen.findByRole('heading', { name: 'Garden room' })).toBeVisible();
+    expect(screen.getAllByRole('navigation', { name: 'Breadcrumb' })).toHaveLength(1);
+    expect(screen.getByRole('tabpanel', { name: 'Details & amenities' })).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'Photos' }));
     expect(screen.getByTestId('gallery-room_type')).toHaveTextContent('type-1');
     expect(screen.getByRole('button', { name: 'Upload a file' })).toBeVisible();
     expect(screen.queryByTestId('gallery-room')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Rates' }));
     expect(await screen.findByText('Rate editor: Garden nightly')).toBeVisible();
     expect(screen.queryByText('Rate editor: Other nightly')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Availability & bookings' }));
     expect(await screen.findByRole('link', { name: 'GARDEN' })).toHaveAttribute('href', '/reservations/res-2?propertyId=property-1');
     expect(screen.queryByText('OTHER')).not.toBeInTheDocument();
     expect(await screen.findByText('Unavailable')).toBeVisible();
@@ -51,15 +57,18 @@ describe('Individual room page', () => {
   it('warns about shared listings and does not assign unallocated bookings to a physical room', async () => {
     shared = true; open();
     expect(await screen.findByText(/This listing is shared/)).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'Availability & bookings' }));
     expect(await screen.findByText('No bookings for this room in these dates.')).toBeVisible();
     expect(screen.queryByRole('link', { name: 'GARDEN' })).not.toBeInTheDocument();
   });
   it('saves the fee against the listing and status against the physical room', async () => {
     open(); await screen.findByLabelText('Cleaning fee amount');
+    await userEvent.click(screen.getByRole('tab', { name: 'Cleaning fee' }));
     await userEvent.clear(screen.getByLabelText('Cleaning fee amount'));
     await userEvent.type(screen.getByLabelText('Cleaning fee amount'), '25');
     await userEvent.click(screen.getByRole('button', { name: 'Save cleaning fee' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/v1/rooms/types/type-1/cleaning-fee', { amount: '25', currencyCode: 'GBP' }, { params: { propertyId: 'property-1' } }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Housekeeping & operations' }));
     await userEvent.selectOptions(screen.getByLabelText('Change room status'), 'vacant_dirty');
     await userEvent.click(screen.getByRole('button', { name: 'Update status' }));
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/v1/rooms/room-1/status', { status: 'vacant_dirty' }, { params: { propertyId: 'property-1' } }));
@@ -81,6 +90,7 @@ describe('Individual room page', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     open(); await screen.findByLabelText('Cleaning fee amount');
     await userEvent.type(screen.getByLabelText('Room name'), ' updated');
+    await userEvent.click(screen.getByRole('tab', { name: 'Cleaning fee' }));
     await userEvent.type(screen.getByLabelText('Cleaning fee amount'), '5');
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Rooms' }));
     expect(confirm).toHaveBeenCalledTimes(1); expect(screen.getByLabelText('Room name')).toHaveValue('Garden room updated');
@@ -90,7 +100,21 @@ describe('Individual room page', () => {
     allowed = false; open(); await screen.findByRole('heading', { name: 'Garden room' });
     expect(api.get).not.toHaveBeenCalledWith('/v1/rate-plans', expect.anything());
     expect(api.post).not.toHaveBeenCalled();
+    expect(screen.queryByRole('tab', { name: 'Rates' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Cleaning fee' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Availability & bookings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Upload a file' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save room details' })).toBeDisabled();
+  });
+  it('switches tabs with the keyboard while keeping unfinished room details', async () => {
+    open();
+    const name = await screen.findByLabelText('Room name');
+    await userEvent.type(name, ' updated');
+    screen.getByRole('tab', { name: 'Details & amenities' }).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Photos' })).toHaveAttribute('aria-selected', 'true');
+    expect(document.getElementById('room-panel-details')).not.toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'Details & amenities' }));
+    expect(name).toHaveValue('Garden room updated');
   });
 });

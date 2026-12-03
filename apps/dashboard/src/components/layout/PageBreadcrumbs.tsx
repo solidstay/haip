@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useProperty } from '../../context/PropertyContext';
+import { editorPageWidth } from './pageWidth';
 
 type Crumb = { label: string; href?: string };
 
@@ -54,8 +55,10 @@ export default function PageBreadcrumbs() {
   }
 
   if (!trail) return null;
+  const alignWithEditor = (parts.length === 2 && ['properties', 'rooms'].includes(parts[0]))
+    || (parts[0] === 'rooms' && parts[1] === 'types' && parts.length === 3);
   return (
-    <nav aria-label="Breadcrumb" className="mb-3 text-xs text-telivity-slate sm:text-sm">
+    <nav aria-label="Breadcrumb" className={`mb-3 text-xs text-telivity-slate sm:text-sm ${alignWithEditor ? editorPageWidth : ''}`}>
       <ol className="flex flex-wrap items-center gap-1.5">
         {trail.map((crumb, index) => <li key={`${crumb.label}-${index}`} className="flex items-center gap-1.5">
           {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
