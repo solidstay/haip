@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Building2, CalendarDays, DoorOpen, Image, Plus, Search, Tag } from 'lucide-react';
+import { Building2, CalendarDays, DoorOpen, Plus, Search, Settings, Tag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useProperty } from '../context/PropertyContext';
 
@@ -11,7 +11,7 @@ const secondary = `${control} border border-gray-200 bg-white text-telivity-navy
 export default function Properties() {
   const { t } = useTranslation();
   const { hasRole, hasPermission } = useAuth();
-  const { properties, propertiesLoading, propertiesError } = useProperty();
+  const { propertyId, properties, propertiesLoading, propertiesError } = useProperty();
   const [search, setSearch] = useState('');
   const matches = properties.filter(property => `${property.name} ${property.code}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
 
@@ -53,12 +53,13 @@ export default function Properties() {
           <ul className="space-y-4">
             {matches.map(property => {
               const query = `?propertyId=${encodeURIComponent(property.id)}`;
+              const detailQuery = `?propertyId=${encodeURIComponent(propertyId ?? 'portfolio')}`;
               return (
                 <li key={property.id} className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
-                  <h2 className="break-words text-base font-semibold text-telivity-navy"><Link className="text-telivity-teal hover:underline" to={`/properties/${encodeURIComponent(property.id)}${query}`}>{property.name}</Link></h2>
+                  <h2 className="break-words text-base font-semibold text-telivity-navy"><Link className="text-telivity-teal hover:underline" to={`/properties/${encodeURIComponent(property.id)}${detailQuery}`}>{property.name}</Link></h2>
                   <p className="mt-1 break-words text-sm text-telivity-slate">{property.code}</p>
                   <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                    {hasPermission('settings.manage') && <Link className={`${secondary} col-span-2`} to={`/properties/${encodeURIComponent(property.id)}${query}`}><Image size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.photos')}</span></Link>}
+                    {hasPermission('settings.manage') && <Link className={`${secondary} col-span-2`} to={`/properties/${encodeURIComponent(property.id)}${detailQuery}`}><Settings size={16} className="shrink-0" aria-hidden="true" /><span>Property settings &amp; photos</span></Link>}
                     {hasPermission('rooms.read') && <Link className={`${secondary} col-span-2`} to={`/rooms${query}`}><DoorOpen size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.rooms')}</span></Link>}
                     {hasPermission('rateplans.read') && <Link className={secondary} to={`/rate-plans${query}`}><Tag size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.pricing')}</span></Link>}
                     {hasPermission('reservations.read') && <Link className={secondary} to={`/reservations${query}`}><CalendarDays size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.bookings')}</span></Link>}

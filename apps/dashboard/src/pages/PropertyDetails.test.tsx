@@ -19,10 +19,11 @@ describe('property detail scope', () => {
     expect(screen.getByRole('heading', { name: 'North House' })).toBeInTheDocument();
     expect(screen.getByText('Editing property-a')).toBeInTheDocument();
   });
-  it('does not edit a property while the global selection says All properties', () => {
+  it('opens property settings without replacing the All properties context', () => {
     open('/properties/property-a?propertyId=portfolio');
-    expect(screen.getByText('Property list')).toBeInTheDocument();
-    expect(screen.queryByText('Editing property-a')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'North House' })).toBeInTheDocument();
+    expect(screen.getByText('Editing property-a')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Properties/ })).toHaveAttribute('href', '/properties?propertyId=portfolio');
   });
   it('does not edit a property outside the accessible catalogue', () => {
     open('/properties/other?propertyId=other');

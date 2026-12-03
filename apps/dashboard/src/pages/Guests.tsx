@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Routes, Route, useNavigate, useParams } from 'react-router-dom';
+import { Routes, Route, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Users,
@@ -26,6 +26,7 @@ import { useProperty } from '../context/PropertyContext';
 import StatusBadge from '../components/ui/StatusBadge';
 import Modal from '../components/ui/Modal';
 import CreateGuestModal from '../components/guests/CreateGuestModal';
+import PortfolioGuestList from '../components/guests/PortfolioGuestList';
 import type { Guest } from '../types/guest';
 
 function guestListSearchParams(term: string): { search?: string; loyaltyNumber?: string } {
@@ -182,7 +183,12 @@ function GuestList() {
 function GuestDetail() {
   const { t, i18n } = useTranslation();
   const { id } = useParams<{ id: string }>();
-  const { propertyId } = useProperty();
+  const { search } = useLocation();
+  const { propertyId: selectedPropertyId, isPortfolioMode, properties } = useProperty();
+  const detailPropertyId = new URLSearchParams(search).get('guestPropertyId');
+  const propertyId = isPortfolioMode
+    ? (properties.some(property => property.id === detailPropertyId) ? detailPropertyId : null)
+    : selectedPropertyId;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -360,6 +366,7 @@ function GuestDetail() {
     setEditing(true);
   }
 
+  if (!propertyId) return <p role="alert" className="text-sm text-telivity-slate">Choose a guest and property from the guest directory.</p>;
   if (!guest) {
     return <div className="flex items-center justify-center h-64 text-telivity-mid-grey">{t('common.loading')}</div>;
   }
@@ -723,9 +730,10 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 
 // ---- Router ----
 export default function Guests() {
+  const { isPortfolioMode } = useProperty();
   return (
     <Routes>
-      <Route index element={<GuestList />} />
+      <Route index element={isPortfolioMode ? <PortfolioGuestList /> : <GuestList />} />
       <Route path=":id" element={<GuestDetail />} />
     </Routes>
   );
