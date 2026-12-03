@@ -10,15 +10,16 @@ import { useProperty } from '../../context/PropertyContext';
 export function supportsPortfolio(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
   return path === '/' || path === '/reservations' || path === '/booking-requests' || path === '/housekeeping' || path === '/reports' || path.startsWith('/reports/')
-    || path === '/channels' || path === '/channels/ical' || path === '/guests' || /^\/guests\/[^/]+$/.test(path);
+    || path === '/channels' || path === '/channels/ical' || path === '/guests' || /^\/guests\/[^/]+$/.test(path)
+    || path === '/settings' || path.startsWith('/settings/');
 }
 
 export default function PropertyScopeBoundary({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { propertyId, isPortfolioMode } = useProperty();
 
-  // Property creation does not require an existing tenant; the page and API enforce admin access.
-  if (['/', '/properties', '/properties/new'].includes(pathname.replace(/\/+$/, '') || '/') || /^\/properties\/[^/]+$/.test(pathname)) return children;
+  // Property creation and Settings select an actual property within their own pages.
+  if (['/', '/properties', '/properties/new'].includes(pathname.replace(/\/+$/, '') || '/') || /^\/properties\/[^/]+$/.test(pathname) || pathname === '/settings' || pathname.startsWith('/settings/')) return children;
 
   if (propertyId && (!isPortfolioMode || supportsPortfolio(pathname))) return children;
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plus, Trash2, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Modal from '../ui/Modal';
+import { useUnsavedChanges } from '../property/useUnsavedChanges';
 import {
   useRoles,
   usePermissionCatalog,
@@ -62,7 +63,7 @@ export default function RolesSettings({ propertyId }: { propertyId: string }) {
           {roles.map((r) => (
             <li key={r.id}>
               <button
-                onClick={() => setSelectedId(r.id)}
+                onClick={() => { if (selected?.id === r.id || window.dispatchEvent(new CustomEvent('haip:before-property-change', { cancelable: true }))) setSelectedId(r.id); }}
                 className={`w-full text-left px-4 py-3 border-b border-gray-50 transition-colors ${
                   selected?.id === r.id ? 'bg-telivity-teal/5' : 'hover:bg-telivity-light-grey/50'
                 }`}
@@ -136,6 +137,7 @@ function PermissionMatrix({
   const dirty =
     selected.length !== role.permissions.length ||
     selected.some((k) => !role.permissions.includes(k));
+  useUnsavedChanges(dirty);
 
   return (
     <div className="bg-white rounded-xl shadow-sm">

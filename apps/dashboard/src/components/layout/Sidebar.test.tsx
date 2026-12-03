@@ -7,6 +7,7 @@ import Sidebar from './Sidebar';
 const auth = vi.hoisted(() => ({
   permissions: new Set<string>(['reservations.read']),
   propertyId: null as string | null,
+  isAdmin: true,
 }));
 
 vi.mock('../../context/PropertyContext', () => ({
@@ -15,7 +16,7 @@ vi.mock('../../context/PropertyContext', () => ({
 
 vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({
-    hasRole: () => true,
+    hasRole: () => auth.isAdmin,
     hasPermission: (permission: string) => auth.permissions.has(permission),
   }),
 }));
@@ -24,6 +25,7 @@ describe('Sidebar', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/');
     auth.propertyId = null;
+    auth.isAdmin = true;
     auth.permissions = new Set([
       'dashboard.view',
       'frontdesk.access',
@@ -47,56 +49,48 @@ describe('Sidebar', () => {
       'communications.manage',
       'reviews.manage',
       'admin.users.manage',
+      'admin.roles.manage',
     ]);
   });
 
-  it('preserves property scope in ordinary links and nested settings links', async () => {
+  it('preserves property scope in ordinary links and the stable settings links', () => {
     auth.propertyId = 'property-a';
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Reservations' })).toHaveAttribute('href', '/reservations?propertyId=property-a');
-    await userEvent.click(screen.getByRole('button', { name: 'Property settings' }));
-    expect(screen.getByRole('link', { name: 'Property users' })).toHaveAttribute('href', '/settings/users?propertyId=property-a');
-    expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute('href', '/integrations?propertyId=property-a');
-    expect(screen.getByRole('link', { name: 'Data Import' })).toHaveAttribute('href', '/import?propertyId=property-a');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=property-a');
+    expect(screen.getByRole('link', { name: 'Roles' })).toHaveAttribute('href', '/settings/roles?propertyId=property-a');
+    expect(screen.getByRole('link', { name: 'Staff access' })).toHaveAttribute('href', '/admin/staff');
   });
 
-  it('nests related administration links in an accessible settings disclosure', async () => {
+  it('keeps Settings and Roles visible without a disclosure', () => {
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
-    const toggle = screen.getByRole('button', { name: 'Property settings' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: 'Property users' })).not.toBeInTheDocument();
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    for (const name of ['Property users', 'Integrations', 'Data Import']) {
-      expect(screen.getByRole('link', { name }).closest('ul')).toHaveAttribute('id', 'settings-subnav');
-    }
-    await userEvent.click(toggle);
-    expect(screen.queryByRole('link', { name: 'Property users' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Roles' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
-  it('keeps Users & Roles reachable without the broader settings permission', async () => {
+  it('shows Settings without property permission and gates Roles by its actual permission', () => {
     auth.permissions.delete('settings.manage');
+    auth.permissions.delete('admin.roles.manage');
+    auth.isAdmin = false;
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
-    expect(screen.queryByRole('link', { name: 'Property settings' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Property settings' }));
-    expect(screen.getByRole('link', { name: 'Property users' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Integrations' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Data Import' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Roles' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Staff access' })).not.toBeInTheDocument();
   });
 
-  it('opens the group on a settings child route and marks that child current', () => {
-    window.history.replaceState({}, '', '/settings/users');
+  it('marks Roles current on its route', () => {
+    window.history.replaceState({}, '', '/settings/roles');
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Property settings' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('link', { name: 'Property users' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Property settings' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('keeps an explicit portfolio choice in navigation links', () => {
     auth.propertyId = 'portfolio';
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports?propertyId=portfolio');
-    expect(screen.queryByRole('button', { name: 'Property settings' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=portfolio');
+    expect(screen.getByRole('link', { name: 'Roles' })).toHaveAttribute('href', '/settings/roles?propertyId=portfolio');
   });
 
   it('renders all navigation items', () => {
@@ -113,7 +107,7 @@ describe('Sidebar', () => {
     expect(screen.getByText('Night Audit')).toBeInTheDocument();
     expect(screen.getByText('Reports')).toBeInTheDocument();
     expect(screen.getByText('Channels')).toBeInTheDocument();
-    expect(screen.getByText('Property settings')).toBeInTheDocument();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
   });
 
   it('shows booking requests only with reservations.read', () => {

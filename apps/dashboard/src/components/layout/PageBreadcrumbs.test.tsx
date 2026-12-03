@@ -34,16 +34,16 @@ describe('contextual breadcrumbs', () => {
     expect(screen.getByRole('link', { name: 'Rate plans' })).toHaveAttribute('href', '/rate-plans?propertyId=property-a');
     expect(screen.queryByRole('link', { name: 'North House' })).not.toBeInTheDocument();
   });
-  it('uses the property page as parent for booking engine settings', () => {
+  it('uses the Settings hub as parent for booking engine settings', () => {
     scope.id = 'property-a';
     open('/settings/booking-engine?propertyId=property-a');
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('North HouseBooking engine');
-    expect(screen.getByRole('link', { name: 'North House' })).toHaveAttribute('href', '/properties/property-a?propertyId=property-a');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('SettingsBooking engine');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=property-a');
   });
-  it('does not invent a Settings index for local users', () => {
-    scope.id = 'property-a';
-    open('/settings/users?propertyId=property-a');
-    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
+  it('links Roles back to the Settings hub without losing portfolio scope', () => {
+    open('/settings/roles?propertyId=portfolio');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('SettingsRoles');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=portfolio');
   });
   it('preserves the portfolio scope when returning from a guest detail', () => {
     open('/guests/guest-a?propertyId=portfolio');

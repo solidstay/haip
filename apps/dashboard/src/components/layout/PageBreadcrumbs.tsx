@@ -10,7 +10,6 @@ export default function PageBreadcrumbs() {
   const { propertyId, properties } = useProperty();
   const parts = pathname.split('/').filter(Boolean);
   const scope = propertyId ?? 'portfolio';
-  const selected = properties.find(property => property.id === propertyId);
   const scoped = (path: string) => `${path}?propertyId=${encodeURIComponent(scope)}`;
   let trail: Crumb[] | null = null;
 
@@ -22,10 +21,11 @@ export default function PageBreadcrumbs() {
         { label: property?.name ?? 'Add property' },
       ];
     }
-  } else if (parts[0] === 'settings' && parts[1] === 'booking-engine' && selected) {
+  } else if (parts[0] === 'settings' && parts.length === 2 && ['roles', 'users', 'booking-engine'].includes(parts[1])) {
+    const labels: Record<string, string> = { roles: 'Roles', users: 'Property users', 'booking-engine': 'Booking engine' };
     trail = [
-      { label: selected.name, href: scoped(`/properties/${encodeURIComponent(selected.id)}`) },
-      { label: 'Booking engine' },
+      { label: 'Settings', href: scoped('/settings') },
+      { label: labels[parts[1]] },
     ];
   } else if (parts[0] === 'rooms' && parts[1] === 'types' && parts.length === 3) {
     trail = [
