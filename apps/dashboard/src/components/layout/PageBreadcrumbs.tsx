@@ -25,10 +25,6 @@ export default function PageBreadcrumbs() {
 
   const scope = propertyId ?? 'portfolio';
   const active = properties.find(property => property.id === propertyId);
-  const rootLabel = isPortfolioMode || !active ? 'All properties' : active.name;
-  const rootHref = isPortfolioMode || !active
-    ? '/properties?propertyId=portfolio'
-    : `/properties/${encodeURIComponent(active.id)}?propertyId=${encodeURIComponent(active.id)}`;
   const section = segments[0];
   const sectionLabel = sections[section] ?? 'Workspace';
   const sectionHref = `/${section}?propertyId=${encodeURIComponent(scope)}`;
@@ -40,8 +36,12 @@ export default function PageBreadcrumbs() {
   return (
     <nav aria-label="Breadcrumb" className="mb-3 text-xs text-telivity-slate sm:text-sm">
       <ol className="flex flex-wrap items-center gap-1.5">
-        <li><Link to={rootHref} className="hover:text-telivity-teal hover:underline">{rootLabel}</Link></li>
+        <li><Link to="/properties?propertyId=portfolio" className="hover:text-telivity-teal hover:underline">All properties</Link></li>
         <li aria-hidden="true"><ChevronRight size={14} /></li>
+        {!isPortfolioMode && active && <>
+          <li><Link to={`/properties/${encodeURIComponent(active.id)}?propertyId=${encodeURIComponent(active.id)}`} className="hover:text-telivity-teal hover:underline">{active.name}</Link></li>
+          <li aria-hidden="true"><ChevronRight size={14} /></li>
+        </>}
         {segments.length > 1 ? <>
           <li><Link to={sectionHref} className="hover:text-telivity-teal hover:underline">{sectionLabel}</Link></li>
           <li aria-hidden="true"><ChevronRight size={14} /></li>
