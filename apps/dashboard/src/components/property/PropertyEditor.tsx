@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Check, Save } from 'lucide-react';
+import { ArrowUpRight, Save } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import MediaLibrarySummary from '../media/MediaLibrarySummary';
@@ -700,25 +700,18 @@ function PropertyForm({
         </EditorSection>
         </fieldset>
       </fieldset>
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-gray-200 bg-white px-4 py-4 sm:-mx-6 sm:px-6">
+      {!dirty && !saving && message && <p role="status" className="mt-5 text-sm text-telivity-slate">{message}</p>}
+      {(dirty || saving || error) && <div className="-mx-4 mt-6 border-t border-gray-200 bg-white px-4 py-4 sm:sticky sm:bottom-0 sm:z-10 sm:-mx-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p role="status" className="text-sm text-telivity-slate">
-            {saving
-              ? 'Saving changes…'
-              : dirty
-                ? 'You have unsaved changes.'
-                : message || 'All changes saved.'}
+            {saving ? 'Saving changes…' : 'You have unsaved changes.'}
           </p>
           <button
             type="submit"
             disabled={!dirty || saving || !canManage}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-telivity-teal px-5 py-2 text-sm font-semibold text-white hover:bg-telivity-dark-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
           >
-            {dirty ? (
-              <Save size={16} aria-hidden="true" />
-            ) : (
-              <Check size={16} aria-hidden="true" />
-            )}
+            <Save size={16} aria-hidden="true" />
             Save changes
           </button>
         </div>
@@ -727,7 +720,7 @@ function PropertyForm({
             {error}
           </p>
         )}
-      </div>
+      </div>}
     </form>
   );
 }
