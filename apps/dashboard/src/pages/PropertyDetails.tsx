@@ -15,7 +15,8 @@ export default function PropertyDetails() {
   return <section>
     <Link to={`/properties?propertyId=${encodeURIComponent(propertyId ?? 'portfolio')}`} className="mb-4 inline-flex min-h-11 items-center text-sm font-medium text-telivity-teal">← {t('propertyHub.title')}</Link>
     <h1 className="mb-1 text-2xl font-semibold text-telivity-navy">{property.name}</h1>
-    <p className="mb-6 text-sm text-telivity-slate">{property.code} · Property settings and photos</p>
+    <p className="mb-4 text-sm text-telivity-slate">{property.code} · Property settings and photos</p>
+    <Link to={`/settings/booking-engine?propertyId=${encodeURIComponent(property.id)}`} className="mb-6 inline-flex min-h-11 items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-telivity-navy hover:bg-telivity-light-grey">{t('settings.tabs.bookingEngine')} →</Link>
     <PropertyEditor key={property.id} propertyId={property.id} />
   </section>;
 }

@@ -54,7 +54,7 @@ export default function App() {
         <Route path="/admin/features" element={<AdminFeatures />} />
         <Route path="/admin/website/pages/:pageId?" element={<WebsitePages />} />
         <Route path="/admin/website/legal/:noticeId?" element={<LegalNotices />} />
-        <Route path="*" element={<Navigate to="/admin/features" replace />} />
+        <Route path="*" element={<Navigate to="/admin/staff" replace />} />
       </Routes>
     </Suspense></ErrorBoundary></AdminLayout>
   );

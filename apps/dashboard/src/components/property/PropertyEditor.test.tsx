@@ -31,6 +31,7 @@ const original = {
   },
 };
 beforeEach(() => {
+  window.history.replaceState({}, '', '/properties/property-a?propertyId=property-a');
   vi.clearAllMocks();
   vi.mocked(api.get).mockResolvedValue({ data: structuredClone(original) });
 });
@@ -53,9 +54,11 @@ describe('Property editor', () => {
     fireEvent.change(await screen.findByLabelText('Property description'), {
       target: { value: 'Edited description' },
     });
+    fireEvent.click(screen.getByRole('tab', { name: 'Arrival & rules' }));
     fireEvent.change(screen.getByLabelText('House rules'), {
       target: { value: 'No smoking\nPlease call before arrival' },
     });
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     fireEvent.change(screen.getByLabelText('Property type'), {
       target: { value: 'apartment' },
     });
@@ -79,6 +82,22 @@ describe('Property editor', () => {
     expect(
       await screen.findByText(/Changes saved. Published website/),
     ).toBeInTheDocument();
+  });
+  it('shows one property section at a time and keeps unsaved edits between tabs', async () => {
+    renderWithProviders(<PropertyEditor propertyId="property-a" />);
+    const description = await screen.findByLabelText('Property description');
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Photos' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Overview' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Photos' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#photos');
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    fireEvent.change(description, { target: { value: 'Draft description' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Location & contact' }));
+    expect(screen.getByRole('tabpanel', { name: 'Location & contact' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Location & contact' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(screen.getByLabelText('Property description')).toHaveValue('Draft description');
   });
   it('guards property changes while edits are pending', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);

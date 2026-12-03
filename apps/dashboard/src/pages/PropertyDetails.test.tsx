@@ -18,6 +18,7 @@ describe('property detail scope', () => {
     open('/properties/property-a?propertyId=property-a');
     expect(screen.getByRole('heading', { name: 'North House' })).toBeInTheDocument();
     expect(screen.getByText('Editing property-a')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Booking Engine/ })).toHaveAttribute('href', '/settings/booking-engine?propertyId=property-a');
   });
   it('opens property settings without replacing the All properties context', () => {
     open('/properties/property-a?propertyId=portfolio');

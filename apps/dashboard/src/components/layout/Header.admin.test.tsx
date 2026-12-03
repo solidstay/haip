@@ -16,6 +16,6 @@ describe('Administration entry', () => {
   });
   it('opens the separate workspace for administrators', () => {
     auth.admin = true; renderWithProviders(<Header onMenuClick={() => {}} />);
-    expect(screen.getByRole('link', { name: 'Administration' })).toHaveAttribute('href', '/admin/features');
+    expect(screen.getByRole('link', { name: 'Administration' })).toHaveAttribute('href', '/admin/staff');
   });
 });

@@ -195,9 +195,9 @@ export default function Header({ onMenuClick }: HeaderProps) {
 
           <NotificationBell />
 
-          {hasRole('admin') && <Link to="/admin/features" aria-label={t('adminFeatures.administration')} title={t('adminFeatures.administration')}
+          {hasRole('admin') && <Link to="/admin/staff" aria-label={t('adminFeatures.administration')} title={t('adminFeatures.administration')}
             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg px-2 text-sm text-telivity-slate hover:bg-telivity-light-grey">
-            <ShieldCheck size={18} aria-hidden="true" /><span className="hidden xl:inline">{t('adminFeatures.administration')}</span>
+            <ShieldCheck size={18} aria-hidden="true" /><span className="hidden lg:inline">{t('adminFeatures.administration')}</span>
           </Link>}
 
           {authEnabled && user && (

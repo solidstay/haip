@@ -54,32 +54,32 @@ describe('Sidebar', () => {
     auth.propertyId = 'property-a';
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Reservations' })).toHaveAttribute('href', '/reservations?propertyId=property-a');
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/settings/users?propertyId=property-a');
+    await userEvent.click(screen.getByRole('button', { name: 'Property settings' }));
+    expect(screen.getByRole('link', { name: 'Property users' })).toHaveAttribute('href', '/settings/users?propertyId=property-a');
     expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute('href', '/integrations?propertyId=property-a');
     expect(screen.getByRole('link', { name: 'Data Import' })).toHaveAttribute('href', '/import?propertyId=property-a');
   });
 
   it('nests related administration links in an accessible settings disclosure', async () => {
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
-    const toggle = screen.getByRole('button', { name: 'Settings' });
+    const toggle = screen.getByRole('button', { name: 'Property settings' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Property users' })).not.toBeInTheDocument();
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    for (const name of ['Users', 'Integrations', 'Data Import']) {
+    for (const name of ['Property users', 'Integrations', 'Data Import']) {
       expect(screen.getByRole('link', { name }).closest('ul')).toHaveAttribute('id', 'settings-subnav');
     }
     await userEvent.click(toggle);
-    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Property users' })).not.toBeInTheDocument();
   });
 
   it('keeps Users & Roles reachable without the broader settings permission', async () => {
     auth.permissions.delete('settings.manage');
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
-    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByRole('link', { name: 'Users' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Property settings' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Property settings' }));
+    expect(screen.getByRole('link', { name: 'Property users' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Integrations' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Data Import' })).not.toBeInTheDocument();
   });
@@ -87,15 +87,16 @@ describe('Sidebar', () => {
   it('opens the group on a settings child route and marks that child current', () => {
     window.history.replaceState({}, '', '/settings/users');
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: 'Property settings' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Property users' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Property settings' })).not.toHaveAttribute('aria-current');
   });
 
   it('keeps an explicit portfolio choice in navigation links', () => {
     auth.propertyId = 'portfolio';
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports?propertyId=portfolio');
+    expect(screen.queryByRole('button', { name: 'Property settings' })).not.toBeInTheDocument();
   });
 
   it('renders all navigation items', () => {
@@ -112,7 +113,7 @@ describe('Sidebar', () => {
     expect(screen.getByText('Night Audit')).toBeInTheDocument();
     expect(screen.getByText('Reports')).toBeInTheDocument();
     expect(screen.getByText('Channels')).toBeInTheDocument();
-    expect(screen.getByText('Settings')).toBeInTheDocument();
+    expect(screen.getByText('Property settings')).toBeInTheDocument();
   });
 
   it('shows booking requests only with reservations.read', () => {

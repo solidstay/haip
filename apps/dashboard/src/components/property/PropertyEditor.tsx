@@ -9,7 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Save } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -91,6 +91,15 @@ export function errorMessage(error: unknown): string {
 }
 // Native HTTP fields only. Unknown settings remain owned by their existing tools.
 type PropertyRecord = Record<string, any>;
+const PROPERTY_TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'photos', label: 'Photos' },
+  { id: 'location', label: 'Location & contact' },
+  { id: 'rules', label: 'Arrival & rules' },
+  { id: 'operations', label: 'Operations' },
+  { id: 'advanced', label: 'Advanced' },
+] as const;
+type PropertyTab = (typeof PROPERTY_TABS)[number]['id'];
 export default function PropertyEditor({ propertyId }: { propertyId: string }) {
   const query = useQuery({
     queryKey: ['properties', propertyId],
@@ -132,6 +141,11 @@ function PropertyForm({
   property: PropertyRecord;
 }) {
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const hash = location.hash.slice(1);
+  const activeTab: PropertyTab = PROPERTY_TABS.some(tab => tab.id === hash) ? hash as PropertyTab : 'overview';
+  const selectTab = (tab: PropertyTab) => navigate({ pathname: location.pathname, search: location.search, hash: `#${tab}` }, { preventScrollReset: true });
   const { hasRole } = useAuth();
   const canManage = hasRole('admin', 'general_manager');
   const [base, setBase] = useState(property);
@@ -291,35 +305,32 @@ function PropertyForm({
       onSubmit={save}
       className="min-w-0 rounded-xl bg-white p-4 shadow-sm sm:p-6"
     >
-      <MediaLibrarySummary propertyId={propertyId} />
       {!canManage && (
         <p role="status" className="mt-4 text-sm">
           Property settings are read-only. An administrator can save changes.
         </p>
       )}
-      <nav
-        aria-label="Property detail sections"
-        className="my-5 flex flex-wrap gap-x-5 gap-y-2 border-y border-gray-100 py-3"
-      >
-        {[
-          ['overview', 'Overview'],
-          ['location', 'Location'],
-          ['rules', 'House rules'],
-          ['operations', 'Operational setup'],
-          ['advanced', 'Advanced'],
-        ].map(([id, label]) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            className="inline-flex min-h-[44px] items-center text-sm font-medium text-telivity-teal underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
+      <div role="tablist" aria-label="Property detail sections" className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200" onKeyDown={event => {
+        const index = PROPERTY_TABS.findIndex(tab => tab.id === activeTab);
+        const next = event.key === 'ArrowRight' ? (index + 1) % PROPERTY_TABS.length
+          : event.key === 'ArrowLeft' ? (index - 1 + PROPERTY_TABS.length) % PROPERTY_TABS.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? PROPERTY_TABS.length - 1 : -1;
+        if (next >= 0) {
+          event.preventDefault();
+          const tab = PROPERTY_TABS[next].id;
+          selectTab(tab);
+          requestAnimationFrame(() => document.getElementById(`property-tab-${tab}`)?.focus());
+        }
+      }}>
+        {PROPERTY_TABS.map(tab => <button key={tab.id} id={`property-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`property-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => selectTab(tab.id)} className={`min-h-[44px] shrink-0 border-b-2 px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-telivity-teal ${activeTab === tab.id ? 'border-telivity-teal text-telivity-navy' : 'border-transparent text-telivity-slate hover:text-telivity-navy'}`}>{tab.label}</button>)}
+      </div>
+      <div id="property-panel-photos" role="tabpanel" aria-labelledby="property-tab-photos" tabIndex={0} hidden={activeTab !== 'photos'}>
+        <MediaLibrarySummary propertyId={propertyId} />
+      </div>
       <fieldset disabled={saving || !canManage} className="min-w-0">
+        <fieldset id="property-panel-overview" role="tabpanel" aria-labelledby="property-tab-overview" tabIndex={0} hidden={activeTab !== 'overview'} disabled={activeTab !== 'overview'}>
         <EditorSection
-          id="overview"
+          id="property-overview-fields"
           title="Property information"
           hint="Names, descriptions and facilities shown to guests."
         >
@@ -365,8 +376,10 @@ function PropertyForm({
             />
           </Field>
         </EditorSection>
+        </fieldset>
+        <fieldset id="property-panel-location" role="tabpanel" aria-labelledby="property-tab-location" tabIndex={0} hidden={activeTab !== 'location'} disabled={activeTab !== 'location'}>
         <EditorSection
-          id="location"
+          id="property-location-fields"
           title="Location & contact"
           hint="Maintain the address used by staff and choose the location information guests can see."
         >
@@ -513,8 +526,10 @@ function PropertyForm({
             </div>
           )}
         </EditorSection>
+        </fieldset>
+        <fieldset id="property-panel-rules" role="tabpanel" aria-labelledby="property-tab-rules" tabIndex={0} hidden={activeTab !== 'rules'} disabled={activeTab !== 'rules'}>
         <EditorSection
-          id="rules"
+          id="property-rules-fields"
           title="Arrival & house rules"
           hint="Times use the property timezone. A check-in cutoff after midnight means the following morning."
         >
@@ -565,8 +580,10 @@ function PropertyForm({
             />
           </Field>
         </EditorSection>
+        </fieldset>
+        <fieldset id="property-panel-operations" role="tabpanel" aria-labelledby="property-tab-operations" tabIndex={0} hidden={activeTab !== 'operations'} disabled={activeTab !== 'operations'}>
         <EditorSection
-          id="operations"
+          id="property-operations-links"
           title="Operational setup"
           hint="Use the existing tools for accommodation, availability and booking terms."
         >
@@ -594,11 +611,10 @@ function PropertyForm({
             Rooms.
           </p>
         </EditorSection>
-        <details id="advanced" className="border-t border-gray-100 py-6">
-          <summary className="min-h-[44px] cursor-pointer text-base font-semibold text-telivity-navy">
-            Advanced property settings
-          </summary>
-          <div className="mt-4 space-y-5">
+        </fieldset>
+        <fieldset id="property-panel-advanced" role="tabpanel" aria-labelledby="property-tab-advanced" tabIndex={0} hidden={activeTab !== 'advanced'} disabled={activeTab !== 'advanced'}>
+        <EditorSection id="property-advanced-fields" title="Advanced property settings" hint="Currency, compliance, reporting thresholds and staff branding.">
+          <div className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Currency"><ReferenceSelect value={draft.currencyCode ?? ''} onChange={value => edit('currencyCode', value)} options={currencyOptions} className={control} required disabled={saving} /></Field>
               {text('defaultLanguage', 'Default language', { required: true, maxLength: 5 })}
@@ -681,7 +697,8 @@ function PropertyForm({
               })}
             </div>
           </div>
-        </details>
+        </EditorSection>
+        </fieldset>
       </fieldset>
       <div className="sticky bottom-0 z-10 -mx-4 border-t border-gray-200 bg-white px-4 py-4 sm:-mx-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -86,10 +86,10 @@ const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-const SETTINGS_ITEM: NavItem = { to: '/settings', icon: Settings, labelKey: 'nav.settings', permission: 'settings.manage' };
+const SETTINGS_ITEM: NavItem = { to: '/settings', icon: Settings, labelKey: 'nav.propertySettings', permission: 'settings.manage' };
 const SETTINGS_CHILDREN: NavItem[] = [
-  { to: '/settings/users', icon: Users, labelKey: 'settings.tabs.users', permission: 'admin.users.manage' },
-  { to: '/settings/roles', icon: ShieldCheck, labelKey: 'settings.tabs.roles', permission: 'admin.users.manage' },
+  { to: '/settings/users', icon: Users, labelKey: 'settings.propertyUsers', permission: 'admin.users.manage' },
+  { to: '/settings/roles', icon: ShieldCheck, labelKey: 'settings.propertyRoles', permission: 'admin.users.manage' },
   { to: '/settings/booking-engine', icon: Settings, labelKey: 'settings.tabs.bookingEngine', permission: 'settings.manage' },
   { to: '/settings/webhooks', icon: Plug, labelKey: 'settings.tabs.webhooks', permission: 'settings.manage' },
   { to: '/integrations', icon: Plug, labelKey: 'nav.integrations', permission: 'settings.manage' },
@@ -128,8 +128,8 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const scopedTo = (to: string) => propertyId
     ? `${to}${to.includes('?') ? '&' : '?'}propertyId=${encodeURIComponent(propertyId)}`
     : to;
-  const settingsVisible = isItemVisible(SETTINGS_ITEM, hasPermission, hasRole) && showLink(SETTINGS_ITEM.to);
-  const settingsChildren = SETTINGS_CHILDREN.filter((item) => isItemVisible(item, hasPermission, hasRole) && showLink(item.to));
+  const settingsVisible = !isPortfolioMode && isItemVisible(SETTINGS_ITEM, hasPermission, hasRole) && showLink(SETTINGS_ITEM.to);
+  const settingsChildren = isPortfolioMode ? [] : SETTINGS_CHILDREN.filter((item) => isItemVisible(item, hasPermission, hasRole) && showLink(item.to));
 
   const activeProperty = isPortfolioMode
     ? null

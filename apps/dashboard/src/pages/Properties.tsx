@@ -60,6 +60,7 @@ export default function Properties() {
                   <p className="mt-1 break-words text-sm text-telivity-slate">{property.code}</p>
                   <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                     {hasPermission('settings.manage') && <Link className={`${secondary} col-span-2`} to={`/properties/${encodeURIComponent(property.id)}${detailQuery}`}><Settings size={16} className="shrink-0" aria-hidden="true" /><span>Property settings &amp; photos</span></Link>}
+                    {hasPermission('settings.manage') && <Link className={`${secondary} col-span-2`} to={`/settings/booking-engine${query}`}><Settings size={16} className="shrink-0" aria-hidden="true" /><span>{t('settings.tabs.bookingEngine')}</span></Link>}
                     {hasPermission('rooms.read') && <Link className={`${secondary} col-span-2`} to={`/rooms${query}`}><DoorOpen size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.rooms')}</span></Link>}
                     {hasPermission('rateplans.read') && <Link className={secondary} to={`/rate-plans${query}`}><Tag size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.pricing')}</span></Link>}
                     {hasPermission('reservations.read') && <Link className={secondary} to={`/reservations${query}`}><CalendarDays size={16} className="shrink-0" aria-hidden="true" /><span>{t('propertyHub.bookings')}</span></Link>}
