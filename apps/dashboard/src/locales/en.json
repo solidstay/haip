@@ -96,6 +96,8 @@
     "users": "Users"
   },
   "bookingEngine": {
+    "advancedIntegrations": "Advanced: website integration",
+    "advancedIntegrationsDescription": "Keys connect a website or booking widget to this property. Manage them only when setting up or changing that connection.",
     "active": "active",
     "autoConfirm": "Auto-confirm paid bookings",
     "branding": "Branding",

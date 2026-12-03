@@ -96,6 +96,8 @@
     "users": "Korisnici"
   },
   "bookingEngine": {
+    "advancedIntegrations": "Napredno: integracija web-stranice",
+    "advancedIntegrationsDescription": "Ključevi povezuju web-stranicu ili widget za rezervacije s ovim objektom. Upravljajte njima samo pri postavljanju ili promjeni te veze.",
     "active": "aktivno",
     "autoConfirm": "Automatski potvrdi plaćene rezervacije",
     "branding": "Brendiranje",

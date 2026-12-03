@@ -96,6 +96,8 @@
     "users": "Usuarios"
   },
   "bookingEngine": {
+    "advancedIntegrations": "Avanzado: integración web",
+    "advancedIntegrationsDescription": "Las claves conectan un sitio web o widget de reservas con este alojamiento. Gestiónelas solo al configurar o cambiar esa conexión.",
     "active": "activo",
     "autoConfirm": "Confirmar automáticamente reservas pagadas",
     "branding": "Marca",

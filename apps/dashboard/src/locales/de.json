@@ -31,6 +31,8 @@
     "transferBalance": "Saldo übertragen"
   },
   "bookingEngine": {
+    "advancedIntegrations": "Erweitert: Website-Integration",
+    "advancedIntegrationsDescription": "Schlüssel verbinden eine Website oder ein Buchungs-Widget mit dieser Unterkunft. Verwalten Sie sie nur beim Einrichten oder Ändern dieser Verbindung.",
     "accentColor": "Akzentfarbe",
     "active": "aktiv",
     "autoConfirm": "Bezahlte Buchungen automatisch bestätigen",

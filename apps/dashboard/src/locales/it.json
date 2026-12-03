@@ -96,6 +96,8 @@
     "users": "Utenti"
   },
   "bookingEngine": {
+    "advancedIntegrations": "Avanzate: integrazione del sito web",
+    "advancedIntegrationsDescription": "Le chiavi collegano un sito web o un widget di prenotazione a questa struttura. Gestiscile solo quando configuri o modifichi il collegamento.",
     "active": "attivo",
     "autoConfirm": "Conferma automaticamente le prenotazioni pagate",
     "branding": "Branding",

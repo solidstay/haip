@@ -85,6 +85,8 @@
     "users": "Usuários"
   },
   "bookingEngine": {
+    "advancedIntegrations": "Avançado: integração com o site",
+    "advancedIntegrationsDescription": "As chaves conectam um site ou widget de reservas a esta propriedade. Gerencie-as apenas ao configurar ou alterar essa conexão.",
     "active": "ativa",
     "autoConfirm": "Confirmar automaticamente reservas pagas",
     "branding": "Personalização",

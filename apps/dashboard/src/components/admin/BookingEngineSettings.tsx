@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Copy, Image as ImageIcon, KeyRound, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Copy, Image as ImageIcon, KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { isBookingRequestsUiEnabled } from '../../lib/bookingRequestsFeature';
 import { useToast } from '../ui/Toast';
@@ -629,33 +629,42 @@ function PublishableKeysPanel({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-      <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <h2 className="text-sm font-semibold text-telivity-navy">{t('bookingEngine.publishableKeys')}</h2>
-        <button type="button" onClick={onGenerate} disabled={generating} className="inline-flex items-center justify-center gap-2 bg-telivity-deep-blue text-white rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-telivity-deep-blue focus-visible:ring-offset-2"><KeyRound size={15} aria-hidden="true" /> {t('bookingEngine.generateKey')}</button>
-      </div>
-      {newKey && (
-        <div className="m-4 border-l-4 border-telivity-orange bg-telivity-orange/5 rounded-xl p-4">
-          <p className="text-xs font-semibold text-telivity-navy mb-2">{t('bookingEngine.copyKeyWarning')}</p>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <code className="flex-1 bg-white border border-telivity-slate rounded-lg px-3 py-2 text-sm font-mono text-telivity-navy break-all">{newKey}</code>
-            <button type="button" onClick={onCopy} className="inline-flex items-center justify-center gap-1.5 bg-telivity-deep-blue text-white rounded-lg px-3 py-2 text-sm font-semibold shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-telivity-deep-blue focus-visible:ring-offset-2">{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? t('bookingEngine.copied') : t('bookingEngine.copy')}</button>
-            <button type="button" onClick={onDismiss} className="text-xs text-telivity-slate hover:text-telivity-navy shrink-0">{t('bookingEngine.dismiss')}</button>
-          </div>
+    <details className="group bg-white rounded-xl shadow-sm overflow-hidden">
+      <summary className="list-none cursor-pointer px-4 sm:px-5 py-4 flex items-center justify-between gap-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-telivity-deep-blue [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-telivity-navy">{t('bookingEngine.advancedIntegrations')}</span>
+          <span className="block mt-1 text-xs text-telivity-slate">{t('bookingEngine.advancedIntegrationsDescription')}</span>
+        </span>
+        <ChevronDown size={18} className="shrink-0 text-telivity-slate transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="border-t border-gray-100">
+        <div className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <h2 className="text-sm font-semibold text-telivity-navy">{t('bookingEngine.publishableKeys')}</h2>
+          <button type="button" onClick={onGenerate} disabled={generating} className="inline-flex items-center justify-center gap-2 bg-telivity-deep-blue text-white rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-telivity-deep-blue focus-visible:ring-offset-2"><KeyRound size={15} aria-hidden="true" /> {t('bookingEngine.generateKey')}</button>
         </div>
-      )}
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[42rem]">
-          <thead><tr className="bg-telivity-teal/5 border-b border-gray-100"><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('bookingEngine.label')}</th><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('bookingEngine.key')}</th><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('common.status')}</th><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('bookingEngine.created')}</th><th className="px-4 py-3 text-right text-xs font-semibold text-telivity-slate uppercase">{t('common.actions')}</th></tr></thead>
-          <tbody>
-            {keys.map((key, index) => (
-              <tr key={key.id} className={`border-b border-gray-50 ${index % 2 === 1 ? 'bg-gray-50/50' : ''}`}><td className="px-4 py-3 text-sm font-medium text-telivity-navy">{key.label}</td><td className="px-4 py-3 text-sm text-telivity-slate font-mono">{key.keyPrefix}••••</td><td className="px-4 py-3"><span className={`text-xs font-medium px-2 py-0.5 rounded-full ${key.isActive ? 'bg-telivity-deep-blue/10 text-telivity-deep-blue' : 'bg-gray-100 text-telivity-slate'}`}>{key.isActive ? t('bookingEngine.active') : t('bookingEngine.revoked')}</span></td><td className="px-4 py-3 text-sm text-telivity-slate">{key.createdAt ? new Date(key.createdAt).toLocaleDateString() : '—'}</td><td className="px-4 py-3 text-right">{key.isActive && <button type="button" onClick={() => onRevoke(key.id)} disabled={revoking} className="inline-flex items-center gap-1 text-red-700 hover:text-red-800 text-sm font-medium disabled:opacity-50"><Trash2 size={14} aria-hidden="true" /> {t('bookingEngine.revoke')}</button>}</td></tr>
-            ))}
-            {keys.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-telivity-slate">{t('bookingEngine.noKeysYet')}</td></tr>}
-          </tbody>
-        </table>
+        {newKey && (
+          <div className="m-4 border-l-4 border-telivity-orange bg-telivity-orange/5 rounded-xl p-4">
+            <p className="text-xs font-semibold text-telivity-navy mb-2">{t('bookingEngine.copyKeyWarning')}</p>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <code className="flex-1 bg-white border border-telivity-slate rounded-lg px-3 py-2 text-sm font-mono text-telivity-navy break-all">{newKey}</code>
+              <button type="button" onClick={onCopy} className="inline-flex items-center justify-center gap-1.5 bg-telivity-deep-blue text-white rounded-lg px-3 py-2 text-sm font-semibold shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-telivity-deep-blue focus-visible:ring-offset-2">{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? t('bookingEngine.copied') : t('bookingEngine.copy')}</button>
+              <button type="button" onClick={onDismiss} className="text-xs text-telivity-slate hover:text-telivity-navy shrink-0">{t('bookingEngine.dismiss')}</button>
+            </div>
+          </div>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[42rem]">
+            <thead><tr className="bg-telivity-teal/5 border-b border-gray-100"><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('bookingEngine.label')}</th><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('bookingEngine.key')}</th><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('common.status')}</th><th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase">{t('bookingEngine.created')}</th><th className="px-4 py-3 text-right text-xs font-semibold text-telivity-slate uppercase">{t('common.actions')}</th></tr></thead>
+            <tbody>
+              {keys.map((key, index) => (
+                <tr key={key.id} className={`border-b border-gray-50 ${index % 2 === 1 ? 'bg-gray-50/50' : ''}`}><td className="px-4 py-3 text-sm font-medium text-telivity-navy">{key.label}</td><td className="px-4 py-3 text-sm text-telivity-slate font-mono">{key.keyPrefix}••••</td><td className="px-4 py-3"><span className={`text-xs font-medium px-2 py-0.5 rounded-full ${key.isActive ? 'bg-telivity-deep-blue/10 text-telivity-deep-blue' : 'bg-gray-100 text-telivity-slate'}`}>{key.isActive ? t('bookingEngine.active') : t('bookingEngine.revoked')}</span></td><td className="px-4 py-3 text-sm text-telivity-slate">{key.createdAt ? new Date(key.createdAt).toLocaleDateString() : '—'}</td><td className="px-4 py-3 text-right">{key.isActive && <button type="button" onClick={() => onRevoke(key.id)} disabled={revoking} className="inline-flex items-center gap-1 text-red-700 hover:text-red-800 text-sm font-medium disabled:opacity-50"><Trash2 size={14} aria-hidden="true" /> {t('bookingEngine.revoke')}</button>}</td></tr>
+              ))}
+              {keys.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-telivity-slate">{t('bookingEngine.noKeysYet')}</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    </details>
   );
 }
 

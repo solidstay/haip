@@ -96,6 +96,8 @@
     "users": "Utilisateurs"
   },
   "bookingEngine": {
+    "advancedIntegrations": "Avancé : intégration du site web",
+    "advancedIntegrationsDescription": "Les clés relient un site web ou un module de réservation à cet établissement. Gérez-les uniquement lors de la configuration ou d'un changement de connexion.",
     "active": "actif",
     "autoConfirm": "Confirmer automatiquement les réservations payées",
     "branding": "Image de marque",
