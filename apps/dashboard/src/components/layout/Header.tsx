@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Menu, LogOut, User, Languages, Search, CircleHelp, ShieldCheck } from 'lucide-react';
 import { format } from 'date-fns';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +26,22 @@ export default function Header({ onMenuClick }: HeaderProps) {
   const [langOpen, setLangOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const propertySelectorRef = useRef<HTMLDivElement>(null);
+  const propertyTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const closeIfOutside = (event: PointerEvent | FocusEvent) => {
+      if (!propertySelectorRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeIfOutside);
+    document.addEventListener('focusin', closeIfOutside);
+    return () => {
+      document.removeEventListener('pointerdown', closeIfOutside);
+      document.removeEventListener('focusin', closeIfOutside);
+    };
+  }, [open]);
 
   useCommandPaletteShortcut(() => setSearchOpen(true));
 
@@ -53,8 +69,18 @@ export default function Header({ onMenuClick }: HeaderProps) {
             <Menu size={20} className="text-telivity-slate" />
           </button>
 
-          <div className="relative">
+          <div
+            ref={propertySelectorRef}
+            className="relative"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && open) {
+                setOpen(false);
+                propertyTriggerRef.current?.focus();
+              }
+            }}
+          >
             <button
+              ref={propertyTriggerRef}
               onClick={() => setOpen(!open)}
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-gray-200 hover:border-telivity-teal text-sm font-medium transition-colors"
               aria-haspopup="listbox"
