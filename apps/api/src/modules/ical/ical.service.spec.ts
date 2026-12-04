@@ -214,4 +214,53 @@ describe('IcalService', () => {
     expect((service as any).exportUrlForToken('a'.repeat(32))).toBe(`https://ical.example.test/${'a'.repeat(32)}.ics`);
   });
 
+  it.each([undefined, 'all_busy', 'booked_only'] as const)('exports reservations and selects imported blocks by mode %s', async exportMode => {
+    const token = 'b'.repeat(32);
+    const stageRows = [
+      [{ id: FEED_ID, propertyId: PROPERTY_ID, roomTypeId: ROOM_TYPE_ID, roomId: 'unit-1', exportMode }],
+      [{ id: 'reservation', roomId: 'unit-1', arrivalDate: '2027-02-01', departureDate: '2027-02-03' }],
+      [{ id: 'unit-1' }],
+      [{ feedId: 'import', roomId: 'unit-1', startDate: '2027-02-07', endDate: '2027-02-09' }],
+    ];
+    const db = { select: vi.fn(() => {
+      const rows = stageRows.shift();
+      const chain = { where: vi.fn(() => Object.assign(Promise.resolve(rows), { orderBy: vi.fn().mockResolvedValue(rows) })) };
+      return { from: vi.fn(() => ({ ...chain, innerJoin: vi.fn(() => chain) })) };
+    }) };
+    const service = new IcalService(db as any, cfg as any);
+    const ics = await service.exportCalendar(token);
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270201');
+    expect(ics).toContain('DTEND;VALUE=DATE:20270203');
+    expect(ics.includes('DTSTART;VALUE=DATE:20270207')).toBe(exportMode !== 'booked_only');
+    expect(db.select).toHaveBeenCalledTimes(exportMode === 'booked_only' ? 3 : 4);
+  });
+
+  it('updates the export option without rotating credentials and audits the change', async () => {
+    const feed = { id: FEED_ID, propertyId: PROPERTY_ID, roomTypeId: ROOM_TYPE_ID, direction: 'export', exportMode: 'all_busy', tokenHash: 'stored-hash' };
+    const set = vi.fn((patch: any) => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ ...feed, ...patch }]) })) }));
+    const values = vi.fn().mockResolvedValue(undefined);
+    const tx = {
+      select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ for: vi.fn().mockResolvedValue([feed]) })) })) })),
+      update: vi.fn(() => ({ set })),
+    };
+    const db = { ...selectDb([feed]), transaction: vi.fn(async cb => cb(tx)), insert: vi.fn(() => ({ values })) };
+    const service = new IcalService(db as any, cfg as any);
+    const result = await service.update(FEED_ID, PROPERTY_ID, { exportMode: 'booked_only' });
+    expect(set).toHaveBeenCalledWith({ exportMode: 'booked_only', updatedAt: expect.any(Date) });
+    expect(result.exportMode).toBe('booked_only');
+    expect(result).not.toHaveProperty('tokenHash');
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({
+      propertyId: PROPERTY_ID, previousValue: expect.objectContaining({ exportMode: 'all_busy' }),
+      newValue: expect.objectContaining({ exportMode: 'booked_only' }),
+    }));
+  });
+
+  it('rejects export options on import feeds without changing inventory', async () => {
+    const db = { ...selectDb([{ direction: 'import' }]), transaction: vi.fn() };
+    const service = new IcalService(db as any, cfg as any);
+    await expect(service.create({ propertyId: PROPERTY_ID, roomTypeId: ROOM_TYPE_ID, direction: 'import', name: 'External', sourceUrl: 'https://calendar.example.com/a.ics', exportMode: 'booked_only' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.update(FEED_ID, PROPERTY_ID, { exportMode: 'all_busy' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
 });
