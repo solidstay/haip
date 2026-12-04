@@ -6,13 +6,21 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsSafeHttpUrl } from '../../../common/security/is-safe-url.validator';
 
+export const ICAL_EXPORT_MODES = ['all_busy', 'booked_only'] as const;
+
 export const ICAL_FEED_DIRECTIONS = ['import', 'export'] as const;
 
 export class CreateIcalFeedDto {
+  @ApiPropertyOptional({ enum: ICAL_EXPORT_MODES, description: 'Export feeds only: all busy dates, or reservations without imported blocks. Existing subscriptions default to all_busy.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(ICAL_EXPORT_MODES)
+  exportMode?: (typeof ICAL_EXPORT_MODES)[number];
+
   @ApiProperty()
   @IsUUID()
   propertyId!: string;
@@ -42,6 +50,11 @@ export class CreateIcalFeedDto {
 }
 
 export class UpdateIcalFeedDto {
+  @ApiPropertyOptional({ enum: ICAL_EXPORT_MODES, description: 'Export feeds only: all busy dates, or reservations without imported blocks. Existing subscriptions default to all_busy.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(ICAL_EXPORT_MODES)
+  exportMode?: (typeof ICAL_EXPORT_MODES)[number];
+
   @ApiPropertyOptional({ description: 'Import mapping only; null restores legacy per-feed mapping.' })
   @IsOptional()
   @IsUUID()

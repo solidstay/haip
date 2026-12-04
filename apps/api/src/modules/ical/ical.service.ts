@@ -55,6 +55,9 @@ export class IcalService {
   ) {}
 
   async create(dto: CreateIcalFeedDto) {
+    if (dto.exportMode !== undefined && dto.direction !== 'export') {
+      throw new BadRequestException('Export mode is only valid for export feeds');
+    }
     await this.assertRoomTypeAtProperty(dto.roomTypeId, dto.propertyId);
     if (dto.roomId) await this.assertRoomAtType(dto.roomId, dto.roomTypeId, dto.propertyId);
     if (dto.direction === 'import' && !dto.sourceUrl) {
@@ -72,6 +75,7 @@ export class IcalService {
           roomTypeId: dto.roomTypeId,
           roomId: dto.roomId ?? null,
           direction: dto.direction,
+          exportMode: dto.exportMode ?? 'all_busy',
           name: dto.name,
           sourceUrl: dto.direction === 'import' ? dto.sourceUrl : null,
         })
@@ -125,6 +129,9 @@ export class IcalService {
 
   async update(id: string, propertyId: string, dto: UpdateIcalFeedDto) {
     const existing = await this.findByIdRaw(id, propertyId);
+    if (dto.exportMode !== undefined && existing.direction !== 'export') {
+      throw new BadRequestException('Export mode is only valid for export feeds');
+    }
     if (dto.roomId !== undefined && existing.direction === 'export' && dto.roomId !== (existing.roomId ?? null)) {
       throw new BadRequestException('Export unit mapping is fixed; create a new export calendar for another unit');
     }
@@ -136,6 +143,7 @@ export class IcalService {
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     if (dto.roomId !== undefined) patch['roomId'] = dto.roomId;
     if (dto.name !== undefined) patch['name'] = dto.name;
+    if (dto.exportMode !== undefined) patch['exportMode'] = dto.exportMode;
     if (dto.isActive !== undefined) patch['isActive'] = dto.isActive;
     if (dto.sourceUrl !== undefined) {
       patch['sourceUrl'] = dto.sourceUrl;
@@ -369,7 +377,7 @@ export class IcalService {
         notInArray(rooms.status, ['out_of_order', 'out_of_service'])));
     if (!units.length) throw new BadRequestException('Room type has no sellable units');
     if (feed.roomId && !units.some(unit => unit.id === feed.roomId)) throw new BadRequestException('Calendar unit is not currently sellable');
-    const blocks = await this.db.select({ feedId: icalBlocks.feedId, roomId: icalFeeds.roomId,
+    const blocks = feed.exportMode === 'booked_only' ? [] : await this.db.select({ feedId: icalBlocks.feedId, roomId: icalFeeds.roomId,
       startDate: icalBlocks.startDate, endDate: icalBlocks.endDate }).from(icalBlocks)
       .innerJoin(icalFeeds, and(eq(icalFeeds.id, icalBlocks.feedId), eq(icalFeeds.propertyId, feed.propertyId),
         eq(icalFeeds.isActive, true), eq(icalFeeds.direction, 'import')))
@@ -533,6 +541,7 @@ export class IcalService {
       roomTypeId: feed.roomTypeId,
       roomId: feed.roomId,
       direction: feed.direction,
+      exportMode: feed.exportMode,
       name: feed.name,
       hasSourceUrl: Boolean(feed.sourceUrl),
       isActive: feed.isActive,

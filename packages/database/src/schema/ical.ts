@@ -7,6 +7,8 @@ export const icalFeedDirectionEnum = pgEnum('ical_feed_direction', [
   'export',
 ]);
 
+export const icalExportModeEnum = pgEnum('ical_export_mode', ['all_busy', 'booked_only']);
+
 export const icalFeeds = pgTable('ical_feeds', {
   id: uuid('id').primaryKey().defaultRandom(),
   propertyId: uuid('property_id').notNull().references(() => properties.id),
@@ -16,6 +18,7 @@ export const icalFeeds = pgTable('ical_feeds', {
 
   direction: icalFeedDirectionEnum('direction').notNull(),
   name: varchar('name', { length: 120 }).notNull(),
+  exportMode: icalExportModeEnum('export_mode').notNull().default('all_busy'),
 
   // Import feeds fetch sourceUrl. Export feeds verify tokenHash.
   sourceUrl: text('source_url'),

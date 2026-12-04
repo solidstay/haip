@@ -37,6 +37,33 @@ beforeEach(() => {
   mocks.blocks.mockResolvedValue([{ externalUid: 'event-1', startDate: '2027-01-01', endDate: '2027-01-04' }]);
 });
 describe('iCal calendars', () => {
+  it.each(['booked_only', 'all_busy'] as const)('creates an export using %s', async exportMode => {
+    feeds = [];
+    view(); await screen.findByText('No iCal calendars yet');
+    await userEvent.click(screen.getByRole('button', { name: 'Add calendar' }));
+    expect(screen.queryByRole('group', { name: 'Dates to export' })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Calendar name'), 'Direct calendar');
+    await userEvent.selectOptions(screen.getByLabelText('Direction'), 'export');
+    await userEvent.selectOptions(screen.getByLabelText('Room type'), 'room-a');
+    expect(screen.getByRole('radio', { name: 'Booked and closed dates' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: exportMode === 'booked_only' ? 'Booked dates only' : 'Booked and closed dates' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save calendar' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ direction: 'export', exportMode })));
+  });
+  it('changes and reloads the option on an existing export without regenerating its URL', async () => {
+    feeds = [{ ...importFeed, id: 'export-a', direction: 'export', sourceUrl: null, name: 'Direct calendar' }];
+    view(); await screen.findByText('Direct calendar');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit calendar' }));
+    expect(screen.getByRole('radio', { name: 'Booked and closed dates' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: 'Booked dates only' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save calendar' }));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith('property-a', 'export-a', { name: 'Direct calendar', exportMode: 'booked_only' }));
+    expect(await screen.findByText('Calendar saved.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit calendar' }));
+    expect(screen.getByRole('radio', { name: 'Booked dates only' })).toBeChecked();
+    expect(mocks.rotate).not.toHaveBeenCalled();
+  });
+
   it('creates an import using the selected property and room type', async () => {
     view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button', { name: 'Add calendar' }));
