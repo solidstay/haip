@@ -80,7 +80,7 @@ export class IcalService {
       if (!feed) throw new Error('Calendar feed creation failed');
       let exportUrl: string | undefined;
       if (dto.direction === 'export') {
-        const token = this.signExportToken(feed);
+        const token = this.createExportToken();
         exportUrl = this.exportUrlForToken(token);
         const [updated] = await tx
           .update(icalFeeds)
@@ -207,7 +207,7 @@ export class IcalService {
       throw new BadRequestException('Only export feeds have tokens');
     }
 
-    const token = this.signExportToken(feed);
+    const token = this.createExportToken();
     const [updated] = await this.db
       .update(icalFeeds)
       .set({ tokenHash: hashToken(token), updatedAt: new Date() })
@@ -419,6 +419,18 @@ export class IcalService {
   }
 
   private async verifyExportToken(token: string): Promise<IcalFeedRow> {
+    if (/^[A-Za-z0-9_-]{32}$/.test(token)) {
+      // Public bearer-credential exception: the unguessable token authorizes its
+      // exact stored feed. No caller-supplied record ID selects a tenant; all
+      // subsequent inventory queries use the authenticated feed's propertyId.
+      const [feed] = await this.db.select().from(icalFeeds).where(and(
+        eq(icalFeeds.tokenHash, hashToken(token)),
+        eq(icalFeeds.direction, 'export'),
+        eq(icalFeeds.isActive, true),
+      ));
+      if (!feed) throw new UnauthorizedException('Invalid iCal feed token');
+      return feed;
+    }
     const payload = this.parseAndVerifyToken(token);
     const [feed] = await this.db
       .select()
@@ -438,18 +450,8 @@ export class IcalService {
     return feed;
   }
 
-  private signExportToken(feed: Pick<IcalFeedRow, 'id' | 'propertyId' | 'roomTypeId' | 'roomId'>): string {
-    const payload: ExportTokenPayload = {
-      kind: 'ical-export',
-      feedId: feed.id,
-      propertyId: feed.propertyId,
-      roomTypeId: feed.roomTypeId,
-      roomId: feed.roomId ?? null,
-      nonce: randomBytes(16).toString('hex'),
-    };
-    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    const signature = createHmac('sha256', this.signingSecret()).update(encoded).digest('base64url');
-    return `${encoded}.${signature}`;
+  private createExportToken(): string {
+    return randomBytes(24).toString('base64url');
   }
 
   private parseAndVerifyToken(token: string): ExportTokenPayload {
@@ -481,6 +483,8 @@ export class IcalService {
   }
 
   private exportUrlForToken(token: string): string {
+    const shortBase = this.config.get<string>('ICAL_EXPORT_SHORT_BASE_URL')?.trim().replace(/\/$/, '');
+    if (shortBase) return `${shortBase}/${token}.ics`;
     const base = (
       this.config.get<string>('ICAL_EXPORT_BASE_URL')?.trim() ||
       this.config.get<string>('PUBLIC_API_BASE_URL') ||
