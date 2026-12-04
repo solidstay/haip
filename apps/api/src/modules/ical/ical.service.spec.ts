@@ -1,7 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { createHash, createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditLogs, icalFeeds } from '@telivityhaip/database';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { IcalService } from './ical.service';
 
 const PROPERTY_ID = 'aaaaaaaa-0000-4000-a000-000000000001';
@@ -81,7 +82,7 @@ describe('IcalService', () => {
     ['', 'https://api.example.com'],
     ['   ', 'https://api.example.com'],
     [' https://ical.example.com/api/v1/ ', 'https://ical.example.com/api/v1'],
-  ])('creates a signed export using base override %s and stores only the token hash', async (override, expectedBase) => {
+  ])('creates a compact export using base override %s and stores only the token hash', async (override, expectedBase) => {
     const originalGet = cfg.get.getMockImplementation()!;
     cfg.get.mockImplementation(key => key === 'ICAL_EXPORT_BASE_URL' ? override : originalGet(key));
     const feed = {
@@ -142,6 +143,7 @@ describe('IcalService', () => {
 
     expect(result.exportUrl?.split('?')[0]).toBe(`${expectedBase}/ical/export.ics`);
     const url = new URL(result.exportUrl!);
+    expect(url.searchParams.get('token')).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(createHash('sha256').update(url.searchParams.get('token')!).digest('hex')).toBe(storedTokenHash);
     expect(result.feed).not.toHaveProperty('tokenHash');
     expect(storedTokenHash).toMatch(/^[a-f0-9]{64}$/);
@@ -168,7 +170,8 @@ describe('IcalService', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     };
-    const token = (new IcalService({} as any, cfg as any) as any).signExportToken(baseFeed);
+    const payload = Buffer.from(JSON.stringify({ kind: 'ical-export', feedId: FEED_ID, propertyId: PROPERTY_ID, roomTypeId: ROOM_TYPE_ID, nonce: 'legacy-fixture' })).toString('base64url');
+    const token = `${payload}.${createHmac('sha256', 'test-ical-secret').update(payload).digest('base64url')}`;
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const stageRows = [ [{ ...baseFeed, tokenHash }], [{ id: 'res-1', arrivalDate: '2026-09-01', departureDate: '2026-09-04' }], [{ id: 'unit-1' }], [] ];
     const db = { select: vi.fn(() => {
@@ -185,4 +188,30 @@ describe('IcalService', () => {
     expect(ics).toContain('DTSTART;VALUE=DATE:20260901');
     expect(ics).toContain('DTEND;VALUE=DATE:20260904');
   });
+  it('scopes compact credentials by exact token hash, active state and export direction', async () => {
+    const token = 'a'.repeat(32);
+    const where = vi.fn().mockResolvedValue([{ id: FEED_ID, propertyId: PROPERTY_ID }]);
+    const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })) };
+    const service = new IcalService(db as any, cfg as any);
+    expect(await (service as any).verifyExportToken(token)).toEqual({ id: FEED_ID, propertyId: PROPERTY_ID });
+    const query = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
+    expect(query.params).toEqual([createHash('sha256').update(token).digest('hex'), 'export', true]);
+    expect(query.sql).toContain('"token_hash"');
+    where.mockResolvedValue([]);
+    await expect((service as any).verifyExportToken(token)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it.each(['', 'invalid', 'a'.repeat(31), 'a'.repeat(33), 'a'.repeat(31) + '!' ])('rejects malformed credentials before querying: %s', async token => {
+    const db = { select: vi.fn() };
+    const service = new IcalService(db as any, cfg as any);
+    await expect((service as any).verifyExportToken(token)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('uses the dedicated short base only when explicitly configured', () => {
+    const service = new IcalService({} as any, cfg as any);
+    cfg.get.mockImplementation(key => key === 'ICAL_EXPORT_SHORT_BASE_URL' ? ' https://ical.example.test/ ' : undefined);
+    expect((service as any).exportUrlForToken('a'.repeat(32))).toBe(`https://ical.example.test/${'a'.repeat(32)}.ics`);
+  });
+
 });

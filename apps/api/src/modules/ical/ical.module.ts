@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { IcalController } from './ical.controller';
+import { IcalController, IcalExportController } from './ical.controller';
 import { IcalService } from './ical.service';
 
 @Module({
-  controllers: [IcalController],
+  controllers: [IcalController, IcalExportController],
   providers: [IcalService],
   exports: [IcalService],
 })

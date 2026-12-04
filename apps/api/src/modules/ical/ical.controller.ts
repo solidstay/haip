@@ -126,3 +126,24 @@ export class IcalController {
     return this.icalService.listBlocks(id, dto);
   }
 }
+
+/** Export-only prefix for a dedicated calendar hostname's path routing. */
+@ApiTags('iCal')
+@Controller('ical-export')
+export class IcalExportController {
+  constructor(private readonly icalService: IcalService) {}
+
+  @Public()
+  @Get(':token([A-Za-z0-9_-]{32}).ics')
+  @ApiOperation({ summary: 'Compact token-authenticated iCal export feed' })
+  @ApiResponse({ status: 200, description: 'text/calendar feed' })
+  async exportCalendar(
+    @Param('token') token: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const ics = await this.icalService.exportCalendar(token);
+    res.setHeader('content-type', 'text/calendar; charset=utf-8');
+    res.setHeader('cache-control', 'no-store');
+    return ics;
+  }
+}
