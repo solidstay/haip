@@ -54,6 +54,13 @@ export class BookingEngineController {
     return this.configService.getPublicConfig(this.propertyId(req));
   }
 
+  @Get('rate-coverage')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Published rate windows for the booking-key property; complete stays require a quote' })
+  async rateCoverage(@Req() req: any) {
+    return this.configService.getPublicRateCoverage(this.propertyId(req));
+  }
+
   @Get('services')
   @ApiOperation({ summary: 'List active extras sellable on the booking engine' })
   async listServices(@Req() req: any) {

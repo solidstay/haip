@@ -6,11 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, inArray } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isBookingRequestsEnabled } from '@telivityhaip/shared';
-import { auditLogs, bookingEngineConfig, bookingEngineCredentials } from '@telivityhaip/database';
+import { auditLogs, bookingEngineConfig, bookingEngineCredentials, ratePlans } from '@telivityhaip/database';
 import type {
   BookingFormQuestionDefinition,
   BookingMode,
@@ -193,6 +193,19 @@ export class BookingEngineConfigService {
       paymentMethodClientMode,
       formQuestions,
     };
+  }
+
+  /** Public calendar coverage, not a quote or a guarantee of full-stay sellability. */
+  async getPublicRateCoverage(propertyId: string) {
+    const cfg = await this.getConfig(propertyId);
+    const planIds = sanitizeStringArray(cfg.sellableRatePlanIds);
+    const typeIds = sanitizeStringArray(cfg.sellableRoomTypeIds);
+    if (!cfg.isEnabled || !planIds.length || !typeIds.length) return [];
+    return this.db.select({ roomTypeId: ratePlans.roomTypeId, from: ratePlans.validFrom, through: ratePlans.validTo })
+      .from(ratePlans).where(and(
+        eq(ratePlans.propertyId, propertyId), eq(ratePlans.isActive, true),
+        inArray(ratePlans.id, planIds), inArray(ratePlans.roomTypeId, typeIds),
+      ));
   }
 
   async getAdminConfig(propertyId: string) {
