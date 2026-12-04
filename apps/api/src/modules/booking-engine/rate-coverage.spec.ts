@@ -16,7 +16,7 @@ describe('public rate coverage', () => {
     const { service, db, where } = setup({ isEnabled: true, sellableRoomTypeIds: ['type-a'], sellableRatePlanIds: ['plan-a'] });
     const result = await service.getPublicRateCoverage(propertyId);
     expect(result).toEqual([{ roomTypeId: 'type-a', from: '2030-01-01', through: '2030-12-31' }]);
-    expect(Object.keys(db.select.mock.calls[0][0])).toEqual(['roomTypeId', 'from', 'through']);
+    expect(Object.keys(db.select.mock.calls[0][0])).toEqual(['ratePlanId', 'roomTypeId', 'from', 'through']);
     const sql = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
     expect(sql.params).toEqual([propertyId, true, 'plan-a', 'type-a']);
     expect(sql.sql).toContain('"rate_plans"."property_id"');

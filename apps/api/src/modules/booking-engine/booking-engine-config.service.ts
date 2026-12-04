@@ -201,7 +201,7 @@ export class BookingEngineConfigService {
     const planIds = sanitizeStringArray(cfg.sellableRatePlanIds);
     const typeIds = sanitizeStringArray(cfg.sellableRoomTypeIds);
     if (!cfg.isEnabled || !planIds.length || !typeIds.length) return [];
-    return this.db.select({ roomTypeId: ratePlans.roomTypeId, from: ratePlans.validFrom, through: ratePlans.validTo })
+    return this.db.select({ ratePlanId: ratePlans.id, roomTypeId: ratePlans.roomTypeId, from: ratePlans.validFrom, through: ratePlans.validTo })
       .from(ratePlans).where(and(
         eq(ratePlans.propertyId, propertyId), eq(ratePlans.isActive, true),
         inArray(ratePlans.id, planIds), inArray(ratePlans.roomTypeId, typeIds),
