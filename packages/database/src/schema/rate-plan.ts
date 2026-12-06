@@ -77,6 +77,15 @@ export const ratePlans = pgTable('rate_plans', {
     }>
   >(),
 
+  /** Highest qualifying guest-count tier; adjustment applies once per room-night. */
+  guestCountAdjustments: jsonb('guest_count_adjustments').$type<
+    Array<{
+      minGuests: number;
+      adjustmentType: 'percentage' | 'fixed';
+      adjustmentValue: number;
+    }>
+  >(),
+
   // Metadata
   sortOrder: integer('sort_order').notNull().default(0),
 

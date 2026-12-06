@@ -16,7 +16,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { LosAdjustmentDto, OccupancyBandDto } from './rate-adjustment.dto';
+import { LosAdjustmentDto, OccupancyBandDto, GuestCountAdjustmentDto } from './rate-adjustment.dto';
 
 export class CreateRatePlanDto {
   @ApiPropertyOptional({
@@ -143,4 +143,11 @@ export class CreateRatePlanDto {
   @ValidateNested({ each: true })
   @Type(() => OccupancyBandDto)
   occupancyBands?: OccupancyBandDto[];
+
+  @ApiPropertyOptional({ type: [GuestCountAdjustmentDto], description: 'Guest-count adjustments, applied after stay and inventory occupancy adjustments' })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => GuestCountAdjustmentDto)
+  guestCountAdjustments?: GuestCountAdjustmentDto[];
 }

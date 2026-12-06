@@ -179,3 +179,12 @@ describe('RatePlanService.assertSellable', () => {
     ).rejects.toThrow(/not found/);
   });
 });
+
+describe('Checkout-night restrictions', () => {
+  it('permits departure before a stop-sell or LOS restriction begins', async () => {
+    await expect(svcWith([{ startDate: CHECK_OUT, endDate: CHECK_OUT, isClosed: true, minLos: 7, maxLos: 1 }]).assertSellable(PROPERTY, RATE_PLAN, CHECK_IN, CHECK_OUT)).resolves.toBeUndefined();
+  });
+  it('still enforces closed-to-departure on checkout', async () => {
+    await expect(svcWith([{ startDate: CHECK_OUT, endDate: CHECK_OUT, closedToDeparture: true }]).assertSellable(PROPERTY, RATE_PLAN, CHECK_IN, CHECK_OUT)).rejects.toThrow(/closed to departure/);
+  });
+});

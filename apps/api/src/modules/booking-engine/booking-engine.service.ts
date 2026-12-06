@@ -211,7 +211,7 @@ export class BookingEngineService {
       const d = new Date(arrival);
       d.setUTCDate(d.getUTCDate() + i);
       const serviceDate = d.toISOString().slice(0, 10);
-      const calculated = await this.ratePlanService.calculateDerivedRate(dto.ratePlanId, propertyId, { nights, checkIn: dto.checkIn, checkOut: dto.checkOut, stayDate: serviceDate }, db, options?.lockForUpdate ?? false);
+      const calculated = await this.ratePlanService.calculateDerivedRate(dto.ratePlanId, propertyId, { nights, checkIn: dto.checkIn, checkOut: dto.checkOut, stayDate: serviceDate, guests: dto.adults + (dto.children ?? 0) }, db, options?.lockForUpdate ?? false);
       if (calculated.currency !== currency) throw new BadRequestException('Mixed currencies are not supported');
       const nightlyRate = new Decimal(calculated.effectiveRate);
       const taxes = await this.taxService.calculateTaxes(
