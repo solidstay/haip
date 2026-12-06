@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Accordion } from '@base-ui/react/accordion';
 import { groupIcalCalendars, calendarGroupKey, type IcalUnitGroup } from '../lib/ical-groups';
-import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, ChevronDown, ArrowDownLeft, ArrowUpRight, Copy, Plus, RefreshCw, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ArrowDownLeft, ArrowUpRight, Copy, Plus, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useProperty } from '../context/PropertyContext';
 import { useAuth } from '../context/AuthContext';
@@ -96,7 +95,6 @@ export default function IcalCalendars() {
   const rooms = data?.rooms ?? [];
   const selectedRooms = rooms.filter(room => room.propertyId === draft?.propertyId && room.roomTypeId === draft?.roomTypeId);
   const visibleRooms = selectedRooms.filter(room => room.id === draft?.roomId || room.number.toLocaleLowerCase().includes(unitSearch.trim().toLocaleLowerCase()));
-  const back = `/channels${propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : ''}`;
   const selectedRoomTypes = roomTypes.filter(type => type.propertyId === draft?.propertyId);
 
   const unitLabel = (number: string) => /\p{L}/u.test(number) ? number : t('ical.unitNumber', { number });
@@ -129,7 +127,6 @@ export default function IcalCalendars() {
       </section>;
 
   return <div>
-    <Link to={back} className="mb-5 inline-flex min-h-[44px] items-center gap-2 text-sm text-telivity-slate"><ChevronLeft size={18} aria-hidden="true" />{t('channels.title')}</Link>
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="flex items-center gap-3 text-2xl font-semibold text-telivity-navy"><CalendarDays size={24} aria-hidden="true" />{t('ical.title')}</h1><p className="mt-2 max-w-2xl text-sm text-telivity-slate">{t('ical.description')}</p></div>
       <div className="flex flex-wrap gap-2"><button type="button" className={control} disabled={busy || isFetching || !canSync} onClick={() => void refetch()}><RefreshCw size={16} className="mr-2 inline" aria-hidden="true" />{t('ical.refresh')}</button>{canManage && <button type="button" className={primary} disabled={busy || !data} onClick={() => { setDraft({ propertyId: isPortfolioMode ? '' : propertyId ?? '', roomTypeId: '', direction: 'import', name: '', sourceUrl: '' }); setNotice(null); }}><Plus size={16} className="mr-2 inline" aria-hidden="true" />{t('ical.add')}</button>}</div>

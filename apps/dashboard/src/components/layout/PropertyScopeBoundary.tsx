@@ -10,7 +10,7 @@ import { useProperty } from '../../context/PropertyContext';
 export function supportsPortfolio(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
   return path === '/' || path === '/reservations' || path === '/booking-requests' || path === '/housekeeping' || path === '/reports' || path.startsWith('/reports/')
-    || path === '/channels' || path === '/channels/ical' || path === '/guests' || /^\/guests\/[^/]+$/.test(path)
+    || path === '/calendar-sync' || path === '/channels' || path === '/channels/ical' || path === '/guests' || /^\/guests\/[^/]+$/.test(path)
     || path === '/settings' || path.startsWith('/settings/');
 }
 

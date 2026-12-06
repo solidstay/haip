@@ -592,7 +592,7 @@ function PropertyForm({
               ['/rooms', 'Rooms, photos & amenities'],
               ['/rate-plans', 'Rates & stay restrictions'],
               ['/rate-plans/policies', 'Cancellation policies'],
-              ['/channels/ical', 'Calendar connections'],
+              ['/calendar-sync', 'Calendar sync'],
               ['/settings/booking-engine', 'Booking & payment settings'],
               ['/tax', 'Taxes & fees'],
             ].map(([path, label]) => (

@@ -10,7 +10,6 @@ import { useToast } from '../components/ui/Toast';
 import StatusBadge from '../components/ui/StatusBadge';
 import Modal from '../components/ui/Modal';
 import { useTranslation } from 'react-i18next';
-import IcalCalendars from './IcalCalendars';
 
 interface RoomTypeMappingRow {
   roomTypeId: string;
@@ -149,7 +148,6 @@ function ConnectionList() {
         <Radio size={24} className="text-telivity-teal" />
         <h1 className="text-2xl font-semibold text-telivity-navy">{t('channels.title')}</h1>
         <div className="ml-auto flex flex-wrap gap-2">
-          <button onClick={() => navigate(`/channels/ical?propertyId=${encodeURIComponent(propertyId)}`)} className="min-h-[44px] border border-gray-200 text-telivity-slate rounded-lg px-4 py-2 text-sm font-semibold hover:bg-telivity-light-grey">{t('ical.title')}</button>
           <button disabled={isPortfolioMode} onClick={() => navigate('/channels/rate-parity')} className="border border-gray-200 text-telivity-slate rounded-lg px-4 py-2 text-sm font-semibold hover:bg-telivity-light-grey disabled:opacity-50">{t('channels.rateParity')}</button>
           <button disabled={isPortfolioMode} onClick={() => setCreateOpen(true)} className="flex items-center gap-2 bg-telivity-teal text-white rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50"><Plus size={16} /> {t('channels.addConnection')}</button>
         </div>
@@ -831,7 +829,6 @@ export default function Channels() {
     <Routes>
       <Route index element={<ConnectionList />} />
       <Route path="rate-parity" element={<RateParity />} />
-      <Route path="ical" element={<IcalCalendars />} />
       <Route path=":id" element={<ConnectionDetail />} />
     </Routes>
   );

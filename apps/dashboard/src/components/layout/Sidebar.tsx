@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ConciergeBell,
   CalendarDays,
+  RefreshCw,
   Users,
   DoorOpen,
   Sparkles,
@@ -72,6 +73,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     items: [
       { to: '/rate-plans', icon: BadgeDollarSign, labelKey: 'nav.ratePlans', permission: 'rateplans.read' },
+      { to: '/calendar-sync', icon: RefreshCw, labelKey: 'ical.title', roles: ['admin', 'revenue_manager'] },
       { to: '/revenue', icon: TrendingUp, labelKey: 'nav.revenueManagement', permission: 'revenue.manage' },
       { to: '/night-audit', icon: Moon, labelKey: 'nav.nightAudit', permission: 'nightaudit.run' },
       { to: '/reports', icon: BarChart3, labelKey: 'nav.reports', permission: 'reports.view' },
