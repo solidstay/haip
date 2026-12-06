@@ -57,9 +57,23 @@ describe('Sidebar', () => {
     auth.propertyId = 'property-a';
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Reservations' })).toHaveAttribute('href', '/reservations?propertyId=property-a');
+    expect(screen.getByRole('link', { name: 'Calendar sync' })).toHaveAttribute('href', '/calendar-sync?propertyId=property-a');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=property-a');
     expect(screen.getByRole('link', { name: 'Roles' })).toHaveAttribute('href', '/settings/roles?propertyId=property-a');
     expect(screen.getByRole('link', { name: 'Staff access' })).toHaveAttribute('href', '/admin/staff');
+  });
+
+  it('marks Calendar sync current independently from Channels', () => {
+    window.history.replaceState({}, '', '/calendar-sync');
+    renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
+    expect(screen.getByRole('link', { name: 'Calendar sync' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Channels' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('hides Calendar sync from staff without its allowed role', () => {
+    auth.isAdmin = false;
+    renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
+    expect(screen.queryByRole('link', { name: 'Calendar sync' })).not.toBeInTheDocument();
   });
 
   it('keeps Settings and Roles visible without a disclosure', () => {

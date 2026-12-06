@@ -28,6 +28,7 @@ const Revenue = lazy(() => import('./pages/Revenue'));
 const NightAudit = lazy(() => import('./pages/NightAudit'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Channels = lazy(() => import('./pages/Channels'));
+const IcalCalendars = lazy(() => import('./pages/IcalCalendars'));
 const Communications = lazy(() => import('./pages/Communications'));
 const Reviews = lazy(() => import('./pages/Reviews'));
 const AddProperty = lazy(() => import('./pages/AddProperty'));
@@ -45,7 +46,7 @@ const BookingRequests = lazy(() => import('./pages/BookingRequests'));
 export default function App() {
   useRealtimeInvalidation();
   const { hasFeature } = useDashboardFeatures();
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
 
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return (
     <AdminLayout><ErrorBoundary><Suspense fallback={<SkeletonPage />}>
@@ -88,6 +89,8 @@ export default function App() {
               <Route path="/revenue/*" element={<Revenue />} />
               <Route path="/night-audit" element={<NightAudit />} />
               <Route path="/reports/*" element={<Reports />} />
+              <Route path="/calendar-sync" element={<IcalCalendars />} />
+              <Route path="/channels/ical" element={<Navigate to={{ pathname: '/calendar-sync', search, hash }} replace />} />
               <Route path="/channels/*" element={<Channels />} />
               <Route path="/integrations" element={<Integrations />} />
               <Route path="/communications" element={<Communications />} />

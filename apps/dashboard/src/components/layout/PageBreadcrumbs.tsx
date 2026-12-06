@@ -14,6 +14,8 @@ export default function PageBreadcrumbs() {
   const scoped = (path: string) => `${path}?propertyId=${encodeURIComponent(scope)}`;
   let trail: Crumb[] | null = null;
 
+  if (pathname === '/channels/ical') return null;
+
   if (parts[0] === 'properties' && parts.length === 2) {
     const property = properties.find(item => item.id === parts[1]);
     if (parts[1] === 'new' || property) {
@@ -41,7 +43,7 @@ export default function PageBreadcrumbs() {
       guests: ['Guests', 'Guest details'],
       rooms: ['Rooms', 'Room details'],
       'rate-plans': ['Rate plans', 'Rate plan details'],
-      channels: ['Channels', leaf === 'ical' ? 'iCal calendars' : leaf === 'rate-parity' ? 'Rate parity' : 'Channel details'],
+      channels: ['Channels', leaf === 'rate-parity' ? 'Rate parity' : 'Channel details'],
       reservations: ['Reservations', leaf === 'calendar' ? 'Calendar' : leaf === 'unassigned' ? 'Unassigned bookings' : 'Reservation details'],
     };
     if (section === 'rooms' && leaf === 'types') return null;

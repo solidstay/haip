@@ -2322,7 +2322,7 @@
     "showMore": "Show more properties"
   },
   "ical": {
-    "title": "iCal calendars",
+    "title": "Calendar sync",
     "description": "Manage calendars by room or unit. Import brings in dates from other sites; export shares this property’s availability with them.",
     "refresh": "Refresh list",
     "add": "Add calendar",
