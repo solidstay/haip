@@ -18,6 +18,8 @@ import {
   applyRateAdjustment,
   nightsBetween,
   selectLosAdjustment,
+  selectGuestCountAdjustment,
+  type GuestCountAdjustment,
   selectOccupancyBand,
   type LosAdjustment,
   type OccupancyBand,
@@ -29,6 +31,7 @@ export interface EffectiveRateResult {
   baseRate: number;
   nights?: number;
   occupancyPct?: number;
+  guestCountAdjustment?: GuestCountAdjustment | null;
   losAdjustment?: LosAdjustment | null;
   occupancyAdjustment?: OccupancyBand | null;
 }
@@ -106,7 +109,8 @@ export class RatePlanService {
     // A restriction row "covers" a date when its range includes it (ISO dates compare lexically).
     const covers = (r: any, date: string) => r.startDate <= date && r.endDate >= date;
 
-    if (restrictions.some((r: any) => r.isClosed)) {
+    const consumedRestrictions = restrictions.filter((r: any) => r.startDate < checkOut);
+    if (consumedRestrictions.some((r: any) => r.isClosed)) {
       throw new BadRequestException('Rate plan is closed (stop-sell) for the selected dates');
     }
     if (restrictions.some((r: any) => r.closedToArrival && covers(r, checkIn))) {
@@ -116,11 +120,11 @@ export class RatePlanService {
       throw new BadRequestException('Rate plan is closed to departure on the check-out date');
     }
 
-    const minLos = restrictions.reduce(
+    const minLos = consumedRestrictions.reduce(
       (m: number | undefined, r: any) => (r.minLos ? Math.max(m ?? 0, r.minLos) : m),
       undefined,
     );
-    const maxLos = restrictions.reduce(
+    const maxLos = consumedRestrictions.reduce(
       (m: number | undefined, r: any) => (r.maxLos ? Math.min(m ?? Infinity, r.maxLos) : m),
       undefined,
     );
@@ -300,6 +304,7 @@ export class RatePlanService {
   ): Promise<EffectiveRateResult> {
     const ratePlan = await this.findById(id, propertyId, db, lockForUpdate);
 
+    const stayDate = context?.stayDate ?? context?.checkIn;
     let baseRate: number;
     if (ratePlan.type !== 'derived' || !ratePlan.parentRatePlanId) {
       baseRate = Number(ratePlan.baseAmount);
@@ -310,7 +315,7 @@ export class RatePlanService {
         db,
         lockForUpdate,
       );
-      const parentAmount = Number(parent.baseAmount);
+      const parentAmount = await this.datedBaseAmount(parent.id, propertyId, Number(parent.baseAmount), stayDate, db);
       const adjustmentValue = Number(ratePlan.derivedAdjustmentValue);
 
       if (ratePlan.derivedAdjustmentType === 'percentage') {
@@ -320,6 +325,7 @@ export class RatePlanService {
       }
     }
 
+    baseRate = await this.datedBaseAmount(id, propertyId, baseRate, stayDate, db);
     let effectiveRate = baseRate;
     let nights = context?.nights;
     if (!nights && context?.checkIn && context?.checkOut) {
@@ -334,7 +340,6 @@ export class RatePlanService {
       effectiveRate = applyRateAdjustment(effectiveRate, losAdjustment);
     }
 
-    const stayDate = context?.stayDate ?? context?.checkIn;
     let occupancyPct: number | undefined;
     let occupancyAdjustment: OccupancyBand | null = null;
     if (stayDate && ratePlan.occupancyBands?.length) {
@@ -348,7 +353,15 @@ export class RatePlanService {
       }
     }
 
+    const guestCountAdjustment = selectGuestCountAdjustment(
+      ratePlan.guestCountAdjustments, context?.guests ?? 0,
+    );
+    if (guestCountAdjustment) {
+      effectiveRate = applyRateAdjustment(effectiveRate, guestCountAdjustment);
+    }
+
     return {
+      guestCountAdjustment,
       effectiveRate: Math.max(0, Number(effectiveRate.toFixed(2))),
       currency: ratePlan.currencyCode,
       baseRate: Math.max(0, Number(baseRate.toFixed(2))),
@@ -357,6 +370,28 @@ export class RatePlanService {
       losAdjustment: losAdjustment ?? null,
       occupancyAdjustment: occupancyAdjustment ?? null,
     };
+  }
+
+  /** Absolute dated prices also govern direct quotes, not only channel ARI. */
+  private async datedBaseAmount(
+    ratePlanId: string, propertyId: string, fallback: number,
+    stayDate?: string, db?: any,
+  ): Promise<number> {
+    if (!stayDate) return fallback;
+    const rows = await (db ?? this.db).select().from(rateRestrictions).where(and(
+      eq(rateRestrictions.propertyId, propertyId),
+      eq(rateRestrictions.ratePlanId, ratePlanId),
+      lte(rateRestrictions.startDate, stayDate),
+      gte(rateRestrictions.endDate, stayDate),
+    ));
+    const amounts = [...new Set<number>(rows
+      .filter((r: any) => r.rateOverride != null)
+      .map((r: any) => Number(r.rateOverride)))];
+    // Never choose an arbitrary price when overlapping windows disagree.
+    if (amounts.length > 1 || amounts.some((n) => !Number.isFinite(n) || n < 0)) {
+      throw new BadRequestException('Conflicting or invalid dated rate overrides');
+    }
+    return amounts[0] ?? fallback;
   }
 
   /**

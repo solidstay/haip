@@ -478,6 +478,14 @@ describe('direct booking safety', () => {
     expect(quote.roomTotal).toBe('250.00');
     expect(quote.lineItems.map((night) => night.rate)).toEqual(['100.00', '150.00']);
   });
+  it('passes adults and children to the authoritative rate calculation for every night', async () => {
+    const { svc, ratePlan } = makeService();
+    await svc.quote(PROP, { ...bookDto, adults: 2, children: 1 });
+    expect(ratePlan.calculateDerivedRate).toHaveBeenCalledTimes(2);
+    for (const call of ratePlan.calculateDerivedRate.mock.calls) {
+      expect(call[2]).toEqual(expect.objectContaining({ guests: 3 }));
+    }
+  });
   it('rejects a party above room capacity before reserving', async () => {
     const { svc, reservation } = makeService();
     await expect(svc.book(PROP, { ...bookDto, adults: 8 })).rejects.toThrow(/accommodate/);

@@ -11,6 +11,20 @@ export interface LosAdjustment extends RateAdjustmentRule {
   minNights: number;
 }
 
+export interface GuestCountAdjustment extends RateAdjustmentRule {
+  minGuests: number;
+}
+
+/** Guest tiers are alternatives, not cumulative surcharges. */
+export function selectGuestCountAdjustment(
+  adjustments: GuestCountAdjustment[] | null | undefined,
+  guests: number,
+): GuestCountAdjustment | null {
+  if (!adjustments?.length || !(guests > 0)) return null;
+  return [...adjustments].filter((a) => guests >= a.minGuests)
+    .sort((a, b) => b.minGuests - a.minGuests)[0] ?? null;
+}
+
 export interface OccupancyBand extends RateAdjustmentRule {
   occupancyPctMin: number;
   occupancyPctMax: number;

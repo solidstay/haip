@@ -31,3 +31,10 @@ export class OccupancyBandDto extends RateAdjustmentRuleDto {
   @Max(100)
   occupancyPctMax!: number;
 }
+
+export class GuestCountAdjustmentDto extends RateAdjustmentRuleDto {
+  @ApiProperty({ example: 3, description: 'Minimum total guests; highest qualifying tier applies once per room-night' })
+  @IsInt()
+  @Min(1)
+  minGuests!: number;
+}

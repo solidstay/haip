@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsInt, IsOptional, IsUUID, Min } from 'class-validator';
 
@@ -16,6 +17,13 @@ export class EffectiveRateQueryDto {
   @IsInt()
   @Min(1)
   nights?: number;
+
+  @ApiPropertyOptional({ description: 'Total adults and children occupying the room' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  guests?: number;
 
   @ApiPropertyOptional({ description: 'Stay arrival date (ISO) — used for occupancy lookup' })
   @IsOptional()
