@@ -15,9 +15,14 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ hasRole: (...roles:
 vi.mock('../lib/ical', async importOriginal => ({ ...await importOriginal<typeof import('../lib/ical')>(), icalApi: mocks }));
 const importFeed: IcalFeed = { id: 'import-a', propertyId: 'property-a', roomTypeId: 'room-a', name: 'External calendar', direction: 'import', sourceUrl: 'https://calendar.example.test/a.ics', isActive: true, lastSyncAt: null, lastSyncStatus: null };
 let feeds: IcalFeed[];
-function view() {
+async function view(expand = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
-  return render(<MemoryRouter><QueryClientProvider client={client}><IcalCalendars /></QueryClientProvider></MemoryRouter>);
+  const rendered = render(<MemoryRouter><QueryClientProvider client={client}><IcalCalendars /></QueryClientProvider></MemoryRouter>);
+  await waitFor(() => expect(screen.queryByText('Loading calendars…')).not.toBeInTheDocument());
+  if (expand) for (const button of screen.queryAllByRole('button', { name: /^Calendars for / })) {
+    if (button.getAttribute('aria-expanded') === 'false' && !(button.textContent?.includes('0 imports') && button.textContent?.includes('0 exports'))) await userEvent.click(button);
+  }
+  return rendered;
 }
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
@@ -39,7 +44,7 @@ beforeEach(() => {
 describe('iCal calendars', () => {
   it.each(['booked_only', 'all_busy'] as const)('creates an export using %s', async exportMode => {
     feeds = [];
-    view(); await screen.findByText('No iCal calendars yet');
+    await view(); await screen.findByText('No iCal calendars yet');
     await userEvent.click(screen.getByRole('button', { name: 'Add calendar' }));
     expect(screen.queryByRole('group', { name: 'Dates to export' })).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Calendar name'), 'Direct calendar');
@@ -52,7 +57,7 @@ describe('iCal calendars', () => {
   });
   it('changes and reloads the option on an existing export without regenerating its URL', async () => {
     feeds = [{ ...importFeed, id: 'export-a', direction: 'export', sourceUrl: null, name: 'Direct calendar' }];
-    view(); await screen.findByText('Direct calendar');
+    await view(); await screen.findByText('Direct calendar');
     await userEvent.click(screen.getByRole('button', { name: 'Edit calendar' }));
     expect(screen.getByRole('radio', { name: 'Booked and closed dates' })).toBeChecked();
     await userEvent.click(screen.getByRole('radio', { name: 'Booked dates only' }));
@@ -65,7 +70,7 @@ describe('iCal calendars', () => {
   });
 
   it('creates an import using the selected property and room type', async () => {
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button', { name: 'Add calendar' }));
     await userEvent.type(screen.getByLabelText('Calendar name'), 'Channel calendar');
     await userEvent.selectOptions(screen.getByLabelText('Room type'), 'room-a');
@@ -75,7 +80,7 @@ describe('iCal calendars', () => {
     expect(await screen.findByText('Calendar saved.')).toBeInTheDocument();
   });
   it('replays manual sync and reads blocked dates with explicit property scope', async () => {
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button', { name: 'Sync now' }));
     await waitFor(() => expect(mocks.sync).toHaveBeenCalledWith('property-a', 'import-a'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled());
@@ -88,14 +93,14 @@ describe('iCal calendars', () => {
   });
   it('handles sync errors without displaying private provider messages', async () => {
     mocks.sync.mockRejectedValueOnce(new Error('private-provider-token=secret'));
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button', { name: 'Sync now' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The calendar request could not complete');
     expect(screen.queryByText(/private-provider-token/)).not.toBeInTheDocument();
     expect(screen.getByText('External calendar')).toBeInTheDocument();
   });
   it('edits the import URL and deactivates a feed without changing its mapping', async () => {
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button', { name: 'Edit calendar' }));
     expect(screen.getByLabelText('Property')).toBeDisabled(); expect(screen.getByLabelText('Room type')).toBeDisabled();
     await userEvent.clear(screen.getByLabelText('Import calendar URL'));
@@ -108,7 +113,7 @@ describe('iCal calendars', () => {
     expect(mocks.update).toHaveBeenCalledWith('property-a', 'import-a', { isActive: false });
   });
   it('requires confirmation for removal and supports cancelling it', async () => {
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button', { name: 'Remove calendar' }));
     expect(within(screen.getByRole('dialog')).getByText('External calendar')).toBeInTheDocument();
     expect(within(screen.getByRole('dialog')).getByText('First property · Standard room · Legacy: one busy unit per feed · Import')).toBeInTheDocument();
@@ -121,7 +126,7 @@ describe('iCal calendars', () => {
   });
   it('shows a newly issued export URL and explicitly confirms rotation', async () => {
     feeds = [];
-    view(); await screen.findByText('No iCal calendars yet');
+    await view(); await screen.findByText('No iCal calendars yet');
     await userEvent.click(screen.getByRole('button', { name: 'Add calendar' }));
     await userEvent.type(screen.getByLabelText('Calendar name'), 'Direct calendar');
     await userEvent.selectOptions(screen.getByLabelText('Direction'), 'export');
@@ -140,7 +145,7 @@ describe('iCal calendars', () => {
   });
   it('supports portfolio reads and property-specific creation without a portfolio API scope', async () => {
     mocks.propertyId = 'portfolio'; mocks.portfolio = true;
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     expect(mocks.feeds).toHaveBeenCalledWith('property-a'); expect(mocks.feeds).toHaveBeenCalledWith('property-b');
     expect(mocks.feeds).not.toHaveBeenCalledWith('portfolio');
     await userEvent.click(screen.getByRole('button', { name: 'Add calendar' }));
@@ -152,19 +157,19 @@ describe('iCal calendars', () => {
     await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ propertyId: 'property-b', roomTypeId: 'room-b' })));
   });
   it('keeps revenue-manager sync available while hiding administrator writes', async () => {
-    mocks.roles = ['revenue_manager']; view(); await screen.findByText('External calendar');
+    mocks.roles = ['revenue_manager']; await view(); await screen.findByText('External calendar');
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Add calendar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit calendar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove calendar' })).not.toBeInTheDocument();
   });
   it('does not fetch feeds for a staff role without calendar access', async () => {
-    mocks.roles = ['housekeeper']; view();
+    mocks.roles = ['housekeeper']; await view();
     expect(screen.getByRole('alert')).toHaveTextContent('Calendar access requires'); expect(mocks.feeds).not.toHaveBeenCalled();
   });
   it('clears private export URLs and drafts when the active property changes', async () => {
     feeds = [];
-    const rendered = view(); await screen.findByText('No iCal calendars yet');
+    const rendered = await view(); await screen.findByText('No iCal calendars yet');
     await userEvent.click(screen.getByRole('button', { name: 'Add calendar' }));
     await userEvent.type(screen.getByLabelText('Calendar name'), 'Direct calendar');
     await userEvent.selectOptions(screen.getByLabelText('Direction'), 'export');
@@ -176,7 +181,7 @@ describe('iCal calendars', () => {
     await waitFor(() => expect(screen.queryByLabelText('Export calendar URL')).not.toBeInTheDocument());
   });
   it('creates explicit shared-unit mappings and lets staff clear an import mapping', async () => {
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button', {name:'Add calendar'}));
     await userEvent.type(screen.getByLabelText('Calendar name'), 'Mapped calendar');
     await userEvent.selectOptions(screen.getByLabelText('Room type'),'room-a');
@@ -194,7 +199,7 @@ describe('iCal calendars', () => {
   it('keeps export mapping fixed and searches a large unit list without losing the selected unit', async () => {
     feeds=[{...importFeed,id:'export-a',direction:'export',roomId:'unit-property-a'}];
     mocks.rooms.mockResolvedValue(Array.from({length:100},(_,i)=>({id:i===0?'unit-property-a':`unit-${i}`,propertyId:'property-a',roomTypeId:'room-a',number:String(i+101)})));
-    view(); await screen.findByText('External calendar');
+    await view(); await screen.findByText('External calendar');
     await userEvent.click(screen.getByRole('button',{name:'Edit calendar'}));
     expect(screen.getByLabelText('Physical unit (optional)')).toBeDisabled();
     await userEvent.click(screen.getByRole('button',{name:'Cancel'}));
@@ -208,4 +213,46 @@ describe('iCal calendars', () => {
     expect(screen.getByLabelText('Physical unit (optional)')).toHaveValue('unit-98');
   });
 
+});
+
+
+describe('Unit calendar overview', () => {
+  it('shows the two directions together without treating an export as a connected channel', async () => {
+    feeds = [
+      { ...importFeed, roomId: 'unit-property-a' },
+      { ...importFeed, id: 'export-a', roomId: 'unit-property-a', direction: 'export', sourceUrl: null, name: 'Outgoing calendar' },
+    ];
+    await view(false);
+    const toggle = screen.getByRole('button', { name: 'Calendars for Unit 101' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('1 import');
+    expect(toggle).toHaveTextContent('1 export');
+    expect(screen.queryByRole('region', { name: 'External calendar' })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.getByRole('region', { name: 'Import calendars' })).toContainElement(screen.getByRole('region', { name: 'External calendar' }));
+    expect(screen.getByRole('region', { name: 'Export calendar' })).toContainElement(screen.getByRole('region', { name: 'Outgoing calendar' }));
+    expect(screen.getByText(/does not confirm that the other site has connected it/)).toBeInTheDocument();
+    expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled(); expect(mocks.rotate).not.toHaveBeenCalled();
+  });
+  it('prefills the exact selected unit when adding the missing direction', async () => {
+    feeds = [{ ...importFeed, roomId: 'unit-property-a' }];
+    await view();
+    await userEvent.click(screen.getByRole('button', { name: 'Create export link' }));
+    expect(screen.getByLabelText('Property')).toHaveValue('property-a');
+    expect(screen.getByLabelText('Room type')).toHaveValue('room-a');
+    expect(screen.getByLabelText('Physical unit (optional)')).toHaveValue('unit-property-a');
+    await userEvent.click(screen.getByRole('button', { name: 'Save calendar' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ propertyId: 'property-a', roomTypeId: 'room-a', roomId: 'unit-property-a', direction: 'export' })));
+  });
+  it('keeps identically numbered units in separate properties and filters without exposing URLs', async () => {
+    mocks.propertyId = 'portfolio'; mocks.portfolio = true;
+    feeds = [{ ...importFeed, roomId: 'unit-property-a' }, { ...importFeed, id: 'second', name: 'Other channel', propertyId: 'property-b', roomTypeId: 'room-b', roomId: 'unit-property-b' }];
+    await view(false);
+    expect(screen.getAllByRole('button', { name: 'Calendars for Unit 101' })).toHaveLength(2);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Find a property, unit or calendar' }), 'Second property');
+    expect(screen.getAllByRole('button', { name: 'Calendars for Unit 101' })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Calendars for Unit 101' }));
+    expect(screen.getByRole('region', { name: 'Other channel' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'External calendar' })).not.toBeInTheDocument();
+  });
 });

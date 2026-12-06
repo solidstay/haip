@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Accordion } from '@base-ui/react/accordion';
+import { groupIcalCalendars, calendarGroupKey, type IcalUnitGroup } from '../lib/ical-groups';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, Copy, Plus, RefreshCw, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronDown, ArrowDownLeft, ArrowUpRight, Copy, Plus, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useProperty } from '../context/PropertyContext';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +23,8 @@ export default function IcalCalendars() {
   const canManage = hasRole('admin');
   const canSync = hasRole('admin', 'revenue_manager');
   const [unitSearch, setUnitSearch] = useState('');
+  const [calendarSearch, setCalendarSearch] = useState('');
+  const [openUnits, setOpenUnits] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [exportResult, setExportResult] = useState<{ name: string; url: string } | null>(null);
@@ -47,7 +51,7 @@ export default function IcalCalendars() {
     queryKey: ['ical-blocks', blocksFor?.propertyId, blocksFor?.id], enabled: !!blocksFor, retry: false,
     queryFn: () => icalApi.blocks(blocksFor!.propertyId, blocksFor!.id),
   });
-  useEffect(() => { setDraft(null); setConfirm(null); setExportResult(null); setNotice(null); setBlocksFor(null); }, [propertyId]);
+  useEffect(() => { setDraft(null); setConfirm(null); setExportResult(null); setNotice(null); setBlocksFor(null); setCalendarSearch(''); setOpenUnits([]); }, [propertyId]);
   useEffect(() => {
     const dialog = confirmRef.current;
     if (confirm && dialog && !dialog.open) dialog.showModal();
@@ -84,7 +88,7 @@ export default function IcalCalendars() {
         const result = await icalApi.create({ propertyId: current.propertyId, roomTypeId: current.roomTypeId, ...(current.roomId ? { roomId: current.roomId } : {}), direction: current.direction, name: current.name.trim(), ...(current.direction === 'import' ? { sourceUrl: current.sourceUrl!.trim() } : { exportMode: current.exportMode ?? 'all_busy' }) });
         if (result.exportUrl && scopeRef.current === scope && validCalendarUrl(result.exportUrl)) setExportResult({ name: result.feed.name, url: result.exportUrl });
       }
-      if (scopeRef.current === scope) setDraft(null);
+      if (scopeRef.current === scope) { setDraft(null); setOpenUnits(keys => [...new Set([...keys, calendarGroupKey(current.propertyId, current.roomTypeId, current.roomId)])]); }
     }, t('ical.saved'));
   }
   const roomTypes = data?.roomTypes ?? [];
@@ -94,6 +98,35 @@ export default function IcalCalendars() {
   const visibleRooms = selectedRooms.filter(room => room.id === draft?.roomId || room.number.toLocaleLowerCase().includes(unitSearch.trim().toLocaleLowerCase()));
   const back = `/channels${propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : ''}`;
   const selectedRoomTypes = roomTypes.filter(type => type.propertyId === draft?.propertyId);
+
+  const unitLabel = (number: string) => /\p{L}/u.test(number) ? number : t('ical.unitNumber', { number });
+  const groups = groupIcalCalendars(feeds, roomTypes, rooms);
+  const groupName = (group: IcalUnitGroup) => group.room
+    ? unitLabel(group.room.number)
+    : group.roomId ? t('ical.unitUnavailable') : t('ical.unassignedGroup');
+  const search = calendarSearch.trim().toLocaleLowerCase();
+  const propertyGroups = properties.filter(property => scopes.includes(property.id)).map(property => ({
+    property,
+    groups: groups.filter(group => group.propertyId === property.id && (!search ||
+      [property.name, groupName(group), group.roomType?.name, ...group.imports.map(feed => feed.name), ...group.exports.map(feed => feed.name)]
+        .some(value => value?.toLocaleLowerCase().includes(search))))
+      .sort((a, b) => groupName(a).localeCompare(groupName(b), i18n.resolvedLanguage, { numeric: true })),
+  })).filter(entry => entry.groups.length > 0);
+  function addForUnit(group: IcalUnitGroup, direction: 'import' | 'export') {
+    setDraft({ propertyId: group.propertyId, roomTypeId: group.roomTypeId, roomId: group.roomId,
+      direction, name: direction === 'export' ? t('ical.unitAvailability', { name: groupName(group) }) : '',
+      ...(direction === 'import' ? { sourceUrl: '' } : { exportMode: 'all_busy' }) });
+    setNotice(null);
+  }
+  const renderFeed = (feed: IcalFeed) => <section key={feed.id} aria-label={feed.name} className="min-w-0 border-t border-gray-200 py-4 first:border-t-0">
+        <div className="flex flex-wrap items-start justify-between gap-4"><div className="min-w-0"><h4 className="break-words text-sm font-semibold text-telivity-navy">{feed.name}</h4><p className="mt-1 text-sm text-telivity-slate">{properties.find(property => property.id === feed.propertyId)?.name} · {roomTypes.find(type => type.id === feed.roomTypeId)?.name} · {feed.roomId ? unitLabel(rooms.find(room => room.propertyId === feed.propertyId && room.id === feed.roomId)?.number ?? t('ical.unitUnavailable')) : feed.direction === 'import' ? t('ical.legacyMapping') : t('ical.pooledExport')} · {feed.direction === 'import' ? t('ical.import') : t('ical.export')}</p><p className="mt-2 text-sm text-telivity-slate">{feed.direction === 'export' && <>{t(feed.exportMode === 'booked_only' ? 'ical.bookedOnly' : 'ical.bookedAndClosed')} · </>}{feed.isActive ? t('ical.active') : t('ical.inactive')}{feed.direction === 'import' && <> · {feed.lastSyncAt ? t('ical.lastSync', { time: new Date(feed.lastSyncAt).toLocaleString(i18n.resolvedLanguage) }) : t('ical.neverSynced')}{feed.lastSyncStatus === 'failed' && <span className="ml-2 text-red-700">{t('ical.syncFailed')}</span>}</>}</p></div>
+          <div className="flex flex-wrap gap-2">
+            {feed.direction === 'import' && <><button type="button" className={control} disabled={busy || !feed.isActive} onClick={() => void run(() => icalApi.sync(feed.propertyId, feed.id), t('ical.synced'))}>{t('ical.sync')}</button><button type="button" className={control} disabled={busy} onClick={() => setBlocksFor(blocksFor?.id === feed.id ? null : feed)} aria-expanded={blocksFor?.id === feed.id} aria-controls={`ical-blocks-${feed.id}`}>{t('ical.viewDates')}</button></>}
+            {canManage && <><button type="button" className={control} disabled={busy} onClick={() => setDraft({ id: feed.id, propertyId: feed.propertyId, roomTypeId: feed.roomTypeId, roomId: feed.roomId, direction: feed.direction, exportMode: feed.exportMode ?? 'all_busy', name: feed.name, ...(feed.sourceUrl ? { sourceUrl: feed.sourceUrl } : {}) })}>{t('ical.edit')}</button><button type="button" className={control} disabled={busy} onClick={() => void run(async () => { await icalApi.update(feed.propertyId, feed.id, { isActive: !feed.isActive }); }, t('ical.saved'))}>{feed.isActive ? t('ical.deactivate') : t('ical.activate')}</button>{feed.direction === 'export' && <button type="button" className={control} disabled={busy} onClick={() => setConfirm({ kind: 'rotate', feed })}>{t('ical.regenerate')}</button>}<button type="button" className={control} disabled={busy} onClick={() => setConfirm({ kind: 'remove', feed })}>{t('ical.remove')}</button></>}
+          </div>
+        </div>
+        {blocksFor?.id === feed.id && <div id={`ical-blocks-${feed.id}`} className="mt-4 border-t border-gray-100 pt-4">{blocked.isPending ? <p role="status">{t('ical.loadingDates')}</p> : blocked.isError ? <p role="alert">{t('ical.loadFailed')}</p> : <><h3 className="mb-3 text-sm font-semibold">{t('ical.blockedDates')}</h3>{blocked.data?.length ? <ul className="space-y-2 text-sm text-telivity-slate">{blocked.data.map((block, index) => <li key={`${block.externalUid}-${index}`}>{block.startDate} → {block.endDate} <span>{t('ical.checkoutExclusive')}</span></li>)}</ul> : <p className="text-sm text-telivity-slate">{t('ical.noBlocks')}</p>}</>}</div>}
+      </section>;
 
   return <div>
     <Link to={back} className="mb-5 inline-flex min-h-[44px] items-center gap-2 text-sm text-telivity-slate"><ChevronLeft size={18} aria-hidden="true" />{t('channels.title')}</Link>
@@ -123,7 +156,7 @@ export default function IcalCalendars() {
           <select id="ical-room" className={input} value={draft.roomId ?? ''} disabled={busy || !draft.roomTypeId || !!draft.id && draft.direction === 'export'} aria-describedby="ical-room-help" onChange={event => setDraft({ ...draft, roomId: event.target.value || null })}>
             <option value="">{draft.direction === 'import' ? t('ical.legacyMapping') : t('ical.pooledExport')}</option>
             {draft.roomId && !selectedRooms.some(room => room.id === draft.roomId) && <option value={draft.roomId} disabled>{t('ical.unitUnavailable')}</option>}
-            {visibleRooms.map(room => <option key={room.id} value={room.id}>{t('ical.unitNumber', { number: room.number })}</option>)}
+            {visibleRooms.map(room => <option key={room.id} value={room.id}>{unitLabel(room.number)}</option>)}
           </select><p id="ical-room-help" className="mt-2 max-w-3xl text-sm text-telivity-slate">{draft.direction === 'import' ? t('ical.unitImportHelp') : t('ical.unitExportHelp')}</p>
         </div>
         {draft.direction === 'export' && <fieldset className="sm:col-span-2" disabled={busy} aria-describedby="ical-export-mode-help">
@@ -141,21 +174,50 @@ export default function IcalCalendars() {
     {canSync && scopes.length > 0 && isPending && <p role="status" className="py-8 text-sm text-telivity-slate">{t('ical.loading')}</p>}
     {isError && <p role="alert" className="py-5 text-sm text-red-700">{t('ical.loadFailed')}</p>}
     {data && feeds.length === 0 && <div className="rounded-xl border border-gray-200 bg-white px-6 py-10"><h2 className="font-semibold text-telivity-navy">{t('ical.empty')}</h2><p className="mt-2 text-sm text-telivity-slate">{canManage ? t('ical.emptyHelp') : t('ical.emptyReadOnly')}</p></div>}
-    {feeds.length > 0 && <div className="divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
-      {feeds.map(feed => <section key={feed.id} aria-label={feed.name} className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4"><div className="min-w-0"><h2 className="break-words font-semibold text-telivity-navy">{feed.name}</h2><p className="mt-1 text-sm text-telivity-slate">{properties.find(property => property.id === feed.propertyId)?.name} · {roomTypes.find(type => type.id === feed.roomTypeId)?.name} · {feed.roomId ? t('ical.unitNumber', { number: rooms.find(room => room.id === feed.roomId)?.number ?? t('ical.unitUnavailable') }) : feed.direction === 'import' ? t('ical.legacyMapping') : t('ical.pooledExport')} · {feed.direction === 'import' ? t('ical.import') : t('ical.export')}</p><p className="mt-2 text-sm text-telivity-slate">{feed.direction === 'export' && <>{t(feed.exportMode === 'booked_only' ? 'ical.bookedOnly' : 'ical.bookedAndClosed')} · </>}{feed.isActive ? t('ical.active') : t('ical.inactive')}{feed.direction === 'import' && <> · {feed.lastSyncAt ? t('ical.lastSync', { time: new Date(feed.lastSyncAt).toLocaleString(i18n.resolvedLanguage) }) : t('ical.neverSynced')}{feed.lastSyncStatus === 'failed' && <span className="ml-2 text-red-700">{t('ical.syncFailed')}</span>}</>}</p></div>
-          <div className="flex flex-wrap gap-2">
-            {feed.direction === 'import' && <><button type="button" className={control} disabled={busy || !feed.isActive} onClick={() => void run(() => icalApi.sync(feed.propertyId, feed.id), t('ical.synced'))}>{t('ical.sync')}</button><button type="button" className={control} disabled={busy} onClick={() => setBlocksFor(blocksFor?.id === feed.id ? null : feed)} aria-expanded={blocksFor?.id === feed.id} aria-controls={`ical-blocks-${feed.id}`}>{t('ical.viewDates')}</button></>}
-            {canManage && <><button type="button" className={control} disabled={busy} onClick={() => setDraft({ id: feed.id, propertyId: feed.propertyId, roomTypeId: feed.roomTypeId, roomId: feed.roomId, direction: feed.direction, exportMode: feed.exportMode ?? 'all_busy', name: feed.name, ...(feed.sourceUrl ? { sourceUrl: feed.sourceUrl } : {}) })}>{t('ical.edit')}</button><button type="button" className={control} disabled={busy} onClick={() => void run(async () => { await icalApi.update(feed.propertyId, feed.id, { isActive: !feed.isActive }); }, t('ical.saved'))}>{feed.isActive ? t('ical.deactivate') : t('ical.activate')}</button>{feed.direction === 'export' && <button type="button" className={control} disabled={busy} onClick={() => setConfirm({ kind: 'rotate', feed })}>{t('ical.regenerate')}</button>}<button type="button" className={control} disabled={busy} onClick={() => setConfirm({ kind: 'remove', feed })}>{t('ical.remove')}</button></>}
-          </div>
-        </div>
-        {blocksFor?.id === feed.id && <div id={`ical-blocks-${feed.id}`} className="mt-4 border-t border-gray-100 pt-4">{blocked.isPending ? <p role="status">{t('ical.loadingDates')}</p> : blocked.isError ? <p role="alert">{t('ical.loadFailed')}</p> : <><h3 className="mb-3 text-sm font-semibold">{t('ical.blockedDates')}</h3>{blocked.data?.length ? <ul className="space-y-2 text-sm text-telivity-slate">{blocked.data.map((block, index) => <li key={`${block.externalUid}-${index}`}>{block.startDate} → {block.endDate} <span>{t('ical.checkoutExclusive')}</span></li>)}</ul> : <p className="text-sm text-telivity-slate">{t('ical.noBlocks')}</p>}</>}</div>}
-      </section>)}
-    </div>}
+    {data && groups.length > 0 && <>
+      <div className="mb-5 max-w-xl">
+        <label htmlFor="ical-calendar-search" className="mb-2 block text-sm font-medium">{t('ical.findUnit')}</label>
+        <input id="ical-calendar-search" type="search" className={input} value={calendarSearch} onChange={event => setCalendarSearch(event.target.value)} />
+      </div>
+      {!propertyGroups.length && <p role="status" className="py-6 text-sm text-telivity-slate">{t('ical.noMatchingUnits')}</p>}
+      <div className="space-y-6">
+        {propertyGroups.map(({ property, groups: units }) => <section key={property.id} aria-label={property.name}>
+          <h2 className="mb-3 text-balance text-lg font-semibold text-telivity-navy">{property.name}</h2>
+          <Accordion.Root multiple value={openUnits} onValueChange={setOpenUnits} className="divide-y divide-gray-200 overflow-hidden rounded-xl border border-gray-200 bg-white">
+            {units.map(group => <Accordion.Item key={group.key} value={group.key}>
+              <Accordion.Header render={<h3 />}>
+                <Accordion.Trigger data-calendar-unit-toggle="" aria-label={t('ical.unitCalendars', { name: groupName(group) })} className="group flex min-h-[72px] w-full items-center gap-3 p-4 text-left hover:bg-telivity-light-grey focus-visible:outline focus-visible:outline-2 focus-visible:outline-telivity-teal sm:p-5">
+                  <span className="min-w-0 flex-1"><span className="block break-words font-semibold text-telivity-navy">{groupName(group)}</span><span className="mt-1 block break-words text-sm text-telivity-slate">{group.roomType?.name ?? t('ical.unitUnavailable')}</span></span>
+                  <span className="flex shrink-0 flex-col gap-1 text-right text-xs tabular-nums text-telivity-slate sm:flex-row sm:gap-4 sm:text-sm">
+                    <span>{t('ical.importCount', { count: group.imports.length })}</span><span>{t('ical.exportCount', { count: group.exports.length })}</span>
+                    {group.imports.some(feed => feed.isActive && feed.lastSyncStatus === 'failed') && <span className="text-red-700">{t('ical.needsAttention')}</span>}
+                  </span>
+                  <ChevronDown size={18} aria-hidden="true" className="shrink-0 text-telivity-slate group-data-[panel-open]:rotate-180" />
+                </Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel className="border-t border-gray-200 bg-gray-50 p-4 sm:p-5">
+                {!group.roomId && <p className="mb-4 text-pretty text-sm text-telivity-slate">{t('ical.unassignedGroupHelp')}</p>}
+                <div className="grid gap-5 xl:grid-cols-2">
+                  {(['import', 'export'] as const).map(direction => {
+                    const entries = direction === 'import' ? group.imports : group.exports;
+                    return <section key={direction} aria-label={t(direction === 'import' ? 'ical.incoming' : 'ical.outgoing')} className="min-w-0 rounded-lg border border-gray-200 bg-white px-4 py-3">
+                      <div className="flex items-center gap-2 text-telivity-navy">{direction === 'import' ? <ArrowDownLeft size={18} aria-hidden="true" /> : <ArrowUpRight size={18} aria-hidden="true" />}<h4 className="text-balance font-semibold">{t(direction === 'import' ? 'ical.incoming' : 'ical.outgoing')}</h4></div>
+                      <p className="mb-3 mt-2 text-pretty text-sm text-telivity-slate">{t(direction === 'import' ? 'ical.incomingHelp' : 'ical.outgoingHelp')}</p>
+                      {entries.length ? entries.map(renderFeed) : <p className="py-3 text-sm text-telivity-slate">{t(direction === 'import' ? 'ical.noIncoming' : 'ical.noOutgoing')}</p>}
+                      {canManage && (direction === 'import' || entries.length === 0) && <button type="button" className={control} disabled={busy || !!group.roomId && !group.room} onClick={() => addForUnit(group, direction)}><Plus size={16} aria-hidden="true" className="mr-2 inline" />{t(direction === 'import' ? 'ical.addImport' : 'ical.addExport')}</button>}
+                    </section>;
+                  })}
+                </div>
+              </Accordion.Panel>
+            </Accordion.Item>)}
+          </Accordion.Root>
+        </section>)}
+      </div>
+    </>}
     <p className="mt-5 max-w-3xl text-sm text-telivity-slate">{t('ical.syncHelp')}</p>
     <dialog ref={confirmRef} onCancel={event => { if (busy) event.preventDefault(); else setConfirm(null); }} onClose={() => setConfirm(null)} className="w-full max-w-md rounded-xl border-0 bg-white p-6 shadow-xl backdrop:bg-black/40" aria-labelledby="ical-confirm-title" aria-describedby="ical-confirm-target ical-confirm-description">
       <h2 id="ical-confirm-title" className="text-lg font-semibold text-telivity-navy">{confirm?.kind === 'rotate' ? t('ical.regenerate') : t('ical.remove')}</h2>
-      {confirm && <div id="ical-confirm-target" className="mt-4 break-words text-sm"><p className="font-semibold text-telivity-navy">{confirm.feed.name}</p><p className="mt-1 text-telivity-slate">{properties.find(property => property.id === confirm.feed.propertyId)?.name} · {roomTypes.find(type => type.id === confirm.feed.roomTypeId)?.name} · {confirm.feed.roomId ? t('ical.unitNumber', { number: rooms.find(room => room.id === confirm.feed.roomId)?.number ?? t('ical.unitUnavailable') }) : confirm.feed.direction === 'import' ? t('ical.legacyMapping') : t('ical.pooledExport')} · {confirm.feed.direction === 'import' ? t('ical.import') : t('ical.export')}</p></div>}
+      {confirm && <div id="ical-confirm-target" className="mt-4 break-words text-sm"><p className="font-semibold text-telivity-navy">{confirm.feed.name}</p><p className="mt-1 text-telivity-slate">{properties.find(property => property.id === confirm.feed.propertyId)?.name} · {roomTypes.find(type => type.id === confirm.feed.roomTypeId)?.name} · {confirm.feed.roomId ? unitLabel(rooms.find(room => room.propertyId === confirm.feed.propertyId && room.id === confirm.feed.roomId)?.number ?? t('ical.unitUnavailable')) : confirm.feed.direction === 'import' ? t('ical.legacyMapping') : t('ical.pooledExport')} · {confirm.feed.direction === 'import' ? t('ical.import') : t('ical.export')}</p></div>}
       <p id="ical-confirm-description" className="my-4 text-sm text-telivity-slate">{confirm?.kind === 'rotate' ? t('ical.rotateWarning') : t('ical.removeWarning')}</p>
       {notice?.error && <p role="alert" className="mb-4 text-sm text-red-700">{notice.text}</p>}
       <div className="flex flex-wrap justify-end gap-2"><button type="button" className={control} disabled={busy} onClick={() => setConfirm(null)}>{t('common.cancel')}</button><button type="button" className={primary} disabled={busy} onClick={() => {
