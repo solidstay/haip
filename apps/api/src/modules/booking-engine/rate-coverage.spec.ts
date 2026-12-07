@@ -6,7 +6,7 @@ import { BookingEngineController } from './booking-engine.controller';
 const propertyId = 'a0000001-0000-4000-a000-000000000001';
 function setup(config: object) {
   const where = vi.fn().mockResolvedValue([{ roomTypeId: 'type-a', from: '2030-01-01', through: '2030-12-31' }]);
-  const db = { select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where }) }) };
+  const db = { select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where }) }) }) };
   const service = new BookingEngineConfigService(db as never, { get: vi.fn() } as never);
   vi.spyOn(service, 'getConfig').mockResolvedValue(config as never);
   return { service, db, where };
@@ -18,7 +18,8 @@ describe('public rate coverage', () => {
     expect(result).toEqual([{ roomTypeId: 'type-a', from: '2030-01-01', through: '2030-12-31' }]);
     expect(Object.keys(db.select.mock.calls[0][0])).toEqual(['ratePlanId', 'roomTypeId', 'from', 'through']);
     const sql = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
-    expect(sql.params).toEqual([propertyId, true, 'plan-a', 'type-a']);
+    expect(sql.params).toEqual([true, true, propertyId, true, 'plan-a', 'type-a']);
+    expect(sql.sql).toContain('"room_types"."show_on_website"');
     expect(sql.sql).toContain('"rate_plans"."property_id"');
   });
   it.each([

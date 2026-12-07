@@ -10,7 +10,7 @@ import { eq, and, desc, inArray } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isBookingRequestsEnabled } from '@telivityhaip/shared';
-import { auditLogs, bookingEngineConfig, bookingEngineCredentials, ratePlans } from '@telivityhaip/database';
+import { auditLogs, bookingEngineConfig, bookingEngineCredentials, ratePlans, roomTypes } from '@telivityhaip/database';
 import type {
   BookingFormQuestionDefinition,
   BookingMode,
@@ -202,7 +202,8 @@ export class BookingEngineConfigService {
     const typeIds = sanitizeStringArray(cfg.sellableRoomTypeIds);
     if (!cfg.isEnabled || !planIds.length || !typeIds.length) return [];
     return this.db.select({ ratePlanId: ratePlans.id, roomTypeId: ratePlans.roomTypeId, from: ratePlans.validFrom, through: ratePlans.validTo })
-      .from(ratePlans).where(and(
+      .from(ratePlans).innerJoin(roomTypes, and(eq(roomTypes.id, ratePlans.roomTypeId), eq(roomTypes.propertyId, propertyId)))
+      .where(and(eq(roomTypes.showOnWebsite, true), eq(roomTypes.isActive, true),
         eq(ratePlans.propertyId, propertyId), eq(ratePlans.isActive, true),
         inArray(ratePlans.id, planIds), inArray(ratePlans.roomTypeId, typeIds),
       ));

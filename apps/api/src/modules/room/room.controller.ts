@@ -12,6 +12,8 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { RequirePermissions } from '../auth/permissions.decorator';
+import { AuditActorCtx, type AuditActor } from '../../common/audit/audit-actor';
+import { WebsiteVisibilityDto } from './dto/website-visibility.dto';
 import { RoomService } from './room.service';
 import { RoomStatusService } from './room-status.service';
 import { RoomDiscrepancyService } from './room-discrepancy.service';
@@ -99,6 +101,19 @@ export class RoomController {
     @Body() dto: UpdateRoomTypeDto,
   ) {
     return this.roomService.updateRoomType(id, propertyId, dto);
+  }
+
+  @Put('types/:id/website-visibility')
+  @RequirePermissions('ops.manage')
+  @ApiOperation({ summary: 'Show or hide a website listing without changing operational inventory' })
+  @ApiQuery({ name: 'propertyId', required: true })
+  setWebsiteVisibility(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: WebsiteVisibilityDto,
+    @AuditActorCtx() actor: AuditActor,
+  ) {
+    return this.roomService.setWebsiteVisibility(id, propertyId, dto, actor);
   }
 
   @Get('types/:id/cleaning-fee')

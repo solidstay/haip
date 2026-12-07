@@ -66,6 +66,9 @@ export const roomTypes = pgTable('room_types', {
   // Pricing reference (base rate defined here, actuals in rate_plans)
   sortOrder: integer('sort_order').notNull().default(0),
 
+  // Website publication is independent of operational inventory and channel sync.
+  showOnWebsite: boolean('show_on_website').notNull().default(true),
+
   // Status
   isActive: boolean('is_active').notNull().default(true),
 
