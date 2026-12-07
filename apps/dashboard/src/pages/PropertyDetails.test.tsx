@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import PropertyDetails from './PropertyDetails';
 
+vi.mock('../components/property/PropertyWebsiteVisibility', () => ({ default: () => <p>Property visibility</p> }));
 vi.mock('../context/PropertyContext', () => ({ useProperty: () => ({
   properties: [{ id: 'property-a', name: 'North House', code: 'NORTH' }], propertiesLoading: false,
 }) }));

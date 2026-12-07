@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { AuditActorCtx, type AuditActor } from '../../common/audit/audit-actor';
+import { BulkWebsiteVisibilityDto } from './dto/bulk-website-visibility.dto';
 import { WebsiteVisibilityDto } from './dto/website-visibility.dto';
 import { RoomService } from './room.service';
 import { RoomStatusService } from './room-status.service';
@@ -101,6 +102,14 @@ export class RoomController {
     @Body() dto: UpdateRoomTypeDto,
   ) {
     return this.roomService.updateRoomType(id, propertyId, dto);
+  }
+
+  @Put('types/website-visibility')
+  @RequirePermissions('ops.manage')
+  @ApiOperation({ summary: 'Show or hide all current room listings for one property' })
+  setAllWebsiteVisibility(@Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: BulkWebsiteVisibilityDto, @AuditActorCtx() actor: AuditActor) {
+    return this.roomService.setAllWebsiteVisibility(propertyId, dto, actor);
   }
 
   @Put('types/:id/website-visibility')

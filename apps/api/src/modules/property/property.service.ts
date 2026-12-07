@@ -1,3 +1,4 @@
+import { WebsiteVisibilityDto } from '../room/dto/website-visibility.dto';
 import { Injectable, Inject, Optional, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { normalizePostalCode } from '@telivityhaip/shared';
 import { eq, inArray } from 'drizzle-orm';
@@ -78,6 +79,20 @@ export class PropertyService {
       throw new NotFoundException(`Property ${id} not found`);
     }
     return this.withLogoUrl(property as PropertyRow);
+  }
+
+  async setWebsiteVisibility(id: string, dto: WebsiteVisibilityDto, actor: AuditActor) {
+    return this.db.transaction(async (tx: any) => {
+      const [current] = await tx.select().from(properties).where(eq(properties.id, id)).for('update');
+      if (!current) throw new NotFoundException('Property not found');
+      if (current.showOnWebsite !== dto.expectedShowOnWebsite) throw new ConflictException('Website visibility changed. Reload this property before saving.');
+      if (current.showOnWebsite === dto.showOnWebsite) return current;
+      const [updated] = await tx.update(properties).set({ showOnWebsite: dto.showOnWebsite, updatedAt: new Date() })
+        .where(eq(properties.id, id)).returning();
+      await tx.insert(auditLogs).values({ propertyId: id, ...actorFields(actor), action: 'update', entityType: 'property', entityId: id,
+        description: 'property.website_visibility_updated', previousValue: { showOnWebsite: current.showOnWebsite }, newValue: { showOnWebsite: dto.showOnWebsite } });
+      return updated;
+    });
   }
 
   async update(id: string, dto: UpdatePropertyDto, actor?: AuditActor) {

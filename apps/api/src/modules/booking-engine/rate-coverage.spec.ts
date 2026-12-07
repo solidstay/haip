@@ -8,10 +8,17 @@ function setup(config: object) {
   const where = vi.fn().mockResolvedValue([{ roomTypeId: 'type-a', from: '2030-01-01', through: '2030-12-31' }]);
   const db = { select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where }) }) }) };
   const service = new BookingEngineConfigService(db as never, { get: vi.fn() } as never);
+  vi.spyOn(service, 'isWebsiteVisible').mockResolvedValue(true);
   vi.spyOn(service, 'getConfig').mockResolvedValue(config as never);
   return { service, db, where };
 }
 describe('public rate coverage', () => {
+  it('omits coverage for a hidden property', async () => {
+    const { service, db } = setup({ isEnabled: true });
+    vi.mocked(service.isWebsiteVisible).mockResolvedValue(false);
+    expect(await service.getPublicRateCoverage(propertyId)).toEqual([]);
+    expect(db.select).not.toHaveBeenCalled();
+  });
   it('scopes the query to the credential property and active sellable room types and plans', async () => {
     const { service, db, where } = setup({ isEnabled: true, sellableRoomTypeIds: ['type-a'], sellableRatePlanIds: ['plan-a'] });
     const result = await service.getPublicRateCoverage(propertyId);

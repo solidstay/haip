@@ -5,6 +5,7 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Param,
   Body,
   ParseUUIDPipe,
@@ -12,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
+import { WebsiteVisibilityDto } from '../room/dto/website-visibility.dto';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator';
 import { userCanAccessProperty } from '../auth/property-access';
@@ -71,6 +73,15 @@ export class PropertyController {
   @ApiResponse({ status: 201, description: 'Property created' })
   createProperty(@Body() dto: CreatePropertyDto, @CurrentUser() user?: AuthUser, @AuditActorCtx() actor?: AuditActor) {
     return this.propertyService.create(dto, user, actor);
+  }
+
+  @Put(':id/website-visibility')
+  @Roles('admin', 'general_manager')
+  @ApiOperation({ summary: 'Show or hide a property on the website, preserving room settings and existing stays' })
+  setWebsiteVisibility(@Param('id', ParseUUIDPipe) id: string, @Body() dto: WebsiteVisibilityDto,
+    @AuditActorCtx() actor: AuditActor, @CurrentUser() user?: AuthUser) {
+    if (this.authOn() && (!user || !userCanAccessProperty(user, id))) throw new ForbiddenException('You do not have access to this property');
+    return this.propertyService.setWebsiteVisibility(id, dto, actor);
   }
 
   @Patch(':id')

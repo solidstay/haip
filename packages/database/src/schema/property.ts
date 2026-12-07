@@ -84,6 +84,7 @@ export const properties = pgTable('properties', {
   }>(),
 
   // Status
+  showOnWebsite: boolean('show_on_website').notNull().default(true),
   isActive: boolean('is_active').notNull().default(true),
 
   // Timestamps

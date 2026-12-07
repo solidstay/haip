@@ -8,6 +8,7 @@ const RP = 'rp000000-0000-4000-a000-000000000001';
 
 function makeService(overrides: Partial<Record<string, any>> = {}) {
   const config = {
+    isWebsiteVisible: vi.fn().mockResolvedValue(true),
     getPublicConfig: vi.fn().mockResolvedValue({
       propertyId: PROP,
       isEnabled: true,
@@ -607,5 +608,17 @@ describe('website visibility', () => {
     const tx = { select: () => ({ from: () => ({ where: () => ({ for: lock }) }) }) };
     await expect(svc.quote(PROP, bookDto, tx, { lockForUpdate: true })).rejects.toThrow('not available for direct booking');
     expect(lock).toHaveBeenCalledWith('share');
+  });
+});
+
+
+describe('hidden properties', () => {
+  it('blocks new guest search and quotes before inventory or payment work', async () => {
+    const { svc, config, search, payment } = makeService();
+    config.isWebsiteVisible.mockResolvedValue(false);
+    await expect(svc.search(PROP, {} as never)).rejects.toThrow('Property is not available');
+    await expect(svc.quote(PROP, {} as never)).rejects.toThrow('Property is not available');
+    expect(search.search).not.toHaveBeenCalled();
+
   });
 });

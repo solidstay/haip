@@ -65,6 +65,7 @@ export class BookingEngineService {
   // --- Search ---
 
   async search(propertyId: string, dto: BeSearchDto) {
+    if (!await this.bookingEngineConfig.isWebsiteVisible(propertyId)) throw new ForbiddenException('Property is not available for direct booking');
     const config = await this.bookingEngineConfig.getPublicConfig(propertyId);
     if (!config.isEnabled) {
       throw new ForbiddenException('Direct booking is not enabled for this property');
@@ -153,6 +154,9 @@ export class BookingEngineService {
     db?: any,
     options?: { lockForUpdate?: boolean; excludeReservationId?: string },
   ) {
+    if (!options?.excludeReservationId && !await this.bookingEngineConfig.isWebsiteVisible(propertyId, db, options?.lockForUpdate)) {
+      throw new BadRequestException('Property is not available for direct booking');
+    }
     this.assertUniqueServiceIds(dto.serviceIds);
     const config = options?.lockForUpdate
       ? await this.bookingEngineConfig.getPublicConfig(propertyId, db, true)
