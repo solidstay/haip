@@ -596,6 +596,11 @@ describe('website visibility', () => {
     expect(guest.create).not.toHaveBeenCalled();
     expect(reservation.create).not.toHaveBeenCalled();
   });
+  it('keeps internal amendments available for an existing reservation on a hidden listing', async () => {
+    const { svc, availability } = makeService({ roomType: { showOnWebsite: false } });
+    await expect(svc.quote(PROP, bookDto, undefined, { excludeReservationId: 'existing-reservation' })).resolves.toMatchObject({ roomTypeId: RT });
+    expect(availability.searchAvailability).toHaveBeenCalledWith(PROP, bookDto.checkIn, bookDto.checkOut, RT, undefined, { excludeReservationId: 'existing-reservation' });
+  });
   it('rechecks visibility under the transaction lock for a previously open checkout', async () => {
     const { svc } = makeService();
     const lock = vi.fn().mockResolvedValue([{ id: RT, maxOccupancy: 4, showOnWebsite: false }]);

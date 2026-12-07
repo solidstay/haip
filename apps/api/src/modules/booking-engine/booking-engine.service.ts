@@ -176,7 +176,9 @@ export class BookingEngineService {
     const typeQuery = (db ?? this.db).select().from(roomTypes).where(and(eq(roomTypes.id, dto.roomTypeId), eq(roomTypes.propertyId, propertyId), eq(roomTypes.isActive, true)));
     const [roomType] = await (options?.lockForUpdate && typeof typeQuery.for === 'function'
       ? typeQuery.for('share') : typeQuery);
-    if (roomType?.showOnWebsite === false) {
+    // Existing-stay amendments pass a scoped reservation exclusion internally.
+    // Public quote/book DTOs cannot set this option; new guest bookings stay blocked.
+    if (roomType?.showOnWebsite === false && !options?.excludeReservationId) {
       throw new BadRequestException('Selected room is not available for direct booking');
     }
     if (!roomType || dto.adults + (dto.children ?? 0) > roomType.maxOccupancy) {
