@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { validate } from 'class-validator';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { roomTypes } from '@telivityhaip/database';
 import { RoomService } from './room.service';
 import { WebsiteVisibilityDto } from './dto/website-visibility.dto';
 import { RoomController } from './room.controller';
@@ -18,6 +19,12 @@ function setup(current: object | undefined) {
   return { service, tx, set, audit, selectWhere, lock };
 }
 describe('website visibility', () => {
+  it('uses stable saved listing order after a hide/restore update', async () => {
+    const orderBy = vi.fn().mockResolvedValue([{ id }]);
+    const service = new RoomService({ select: () => ({ from: () => ({ where: () => ({ orderBy }) }) }) } as never);
+    expect(await service.findAllRoomTypes(propertyId)).toEqual([{ id }]);
+    expect(orderBy).toHaveBeenCalledWith(roomTypes.sortOrder, roomTypes.createdAt, roomTypes.id);
+  });
   it('locks the scoped listing, changes only visibility and audits the actor', async () => {
     const { service, set, audit, selectWhere, lock } = setup({ id, showOnWebsite: true });
     await service.setWebsiteVisibility(id, propertyId, { showOnWebsite: false, expectedShowOnWebsite: true }, actor);

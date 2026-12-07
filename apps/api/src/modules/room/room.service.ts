@@ -39,7 +39,8 @@ export class RoomService {
       .from(roomTypes)
       .where(
         and(eq(roomTypes.propertyId, propertyId), eq(roomTypes.isActive, true)),
-      );
+      )
+      .orderBy(roomTypes.sortOrder, roomTypes.createdAt, roomTypes.id);
   }
 
   async findRoomTypeById(id: string, propertyId: string) {
