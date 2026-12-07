@@ -1,3 +1,5 @@
+import PropertyWebsiteVisibility from '../components/property/PropertyWebsiteVisibility';
+import BulkWebsiteVisibility from '../components/rooms/BulkWebsiteVisibility';
 import RoomDetails from '../components/rooms/RoomDetails';
 import { control, Field, errorMessage } from '../components/property/PropertyEditor';
 import CleaningFeeEditor from '../components/property/CleaningFeeEditor';
@@ -36,6 +38,7 @@ interface RoomType {
   maxOccupancy?: number;
   bedType?: string;
   roomCount?: number;
+  showOnWebsite?: boolean;
 }
 
 interface RoomDiaryEntry {
@@ -166,6 +169,9 @@ function RoomList() {
           </button>}
         </div>
       </div>
+
+      <PropertyWebsiteVisibility key={propertyId} propertyId={propertyId} />
+      {typesData && <BulkWebsiteVisibility key={`bulk-${propertyId}`} propertyId={propertyId} listings={types} />}
 
       {/* Room status discrepancies */}
       {discrepancies.length > 0 && (

@@ -4,6 +4,7 @@ import { rooms, roomTypes, reservations, properties, auditLogs } from '@telivity
 import { randomUUID } from 'node:crypto';
 import { CreateIndividualRoomDto } from './dto/create-individual-room.dto';
 import { actorFields, type AuditActor } from '../../common/audit/audit-actor';
+import { BulkWebsiteVisibilityDto } from './dto/bulk-website-visibility.dto';
 import { WebsiteVisibilityDto } from './dto/website-visibility.dto';
 import { DRIZZLE } from '../../database/database.module';
 import { CreateRoomTypeDto } from './dto/create-room-type.dto';
@@ -52,6 +53,25 @@ export class RoomService {
       throw new NotFoundException(`Room type ${id} not found`);
     }
     return roomType;
+  }
+
+  async setAllWebsiteVisibility(propertyId: string, dto: BulkWebsiteVisibilityDto, actor: AuditActor) {
+    return this.db.transaction(async (tx: any) => {
+      const current = await tx.select().from(roomTypes)
+        .where(and(eq(roomTypes.propertyId, propertyId), eq(roomTypes.isActive, true))).orderBy(roomTypes.id).for('update');
+      const expected = new Map(dto.expectedListings.map(row => [row.id, row.showOnWebsite]));
+      if (expected.size !== dto.expectedListings.length || current.length !== expected.size || current.some((row: any) => expected.get(row.id) !== row.showOnWebsite)) {
+        throw new ConflictException('Room listings changed. Reload the rooms before saving.');
+      }
+      const changed = current.filter((row: any) => row.showOnWebsite !== dto.showOnWebsite);
+      if (!changed.length) return { changed: 0 };
+      await tx.update(roomTypes).set({ showOnWebsite: dto.showOnWebsite, updatedAt: new Date() })
+        .where(and(eq(roomTypes.propertyId, propertyId), inArray(roomTypes.id, changed.map((row: any) => row.id))));
+      await tx.insert(auditLogs).values(changed.map((row: any) => ({ propertyId, ...actorFields(actor), action: 'update',
+        entityType: 'room_type', entityId: row.id, description: 'room_type.website_visibility_updated',
+        previousValue: { showOnWebsite: row.showOnWebsite }, newValue: { showOnWebsite: dto.showOnWebsite } })));
+      return { changed: changed.length };
+    });
   }
 
   async setWebsiteVisibility(id: string, propertyId: string, dto: WebsiteVisibilityDto, actor: AuditActor) {

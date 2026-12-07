@@ -10,7 +10,7 @@ import { eq, and, desc, inArray } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isBookingRequestsEnabled } from '@telivityhaip/shared';
-import { auditLogs, bookingEngineConfig, bookingEngineCredentials, ratePlans, roomTypes } from '@telivityhaip/database';
+import { auditLogs, bookingEngineConfig, bookingEngineCredentials, ratePlans, roomTypes, properties } from '@telivityhaip/database';
 import type {
   BookingFormQuestionDefinition,
   BookingMode,
@@ -195,8 +195,15 @@ export class BookingEngineConfigService {
     };
   }
 
+  async isWebsiteVisible(propertyId: string, db?: any, lockForUpdate = false): Promise<boolean> {
+    const query = (db ?? this.db).select().from(properties).where(eq(properties.id, propertyId));
+    const [property] = await (lockForUpdate ? query.for('share') : query);
+    return !!property && property.isActive !== false && property.showOnWebsite !== false;
+  }
+
   /** Public calendar coverage, not a quote or a guarantee of full-stay sellability. */
   async getPublicRateCoverage(propertyId: string) {
+    if (!await this.isWebsiteVisible(propertyId)) return [];
     const cfg = await this.getConfig(propertyId);
     const planIds = sanitizeStringArray(cfg.sellableRatePlanIds);
     const typeIds = sanitizeStringArray(cfg.sellableRoomTypeIds);
