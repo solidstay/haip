@@ -118,3 +118,29 @@ describe('Individual room page', () => {
     expect(name).toHaveValue('Garden room updated');
   });
 });
+
+describe('website visibility control', () => {
+  it('saves the listing visibility with a stale-write guard and works from the keyboard', async () => {
+    open();
+    const toggle = await screen.findByRole('switch', { name: 'Show on website' });
+    expect(toggle).toBeChecked();
+    toggle.focus(); await userEvent.keyboard(' ');
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/v1/rooms/types/type-1/website-visibility', {
+      showOnWebsite: false, expectedShowOnWebsite: true,
+    }, { params: { propertyId: 'property-1' } }));
+    expect(await screen.findByText('Hidden from the website.')).toBeVisible();
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+  it('explains shared listings and denies read-only users', async () => {
+    shared = true; allowed = false; open();
+    expect(await screen.findByRole('switch', { name: 'Show on website' })).toBeDisabled();
+    expect(screen.getByText('This setting applies to all rooms sharing this listing.')).toBeVisible();
+    expect(api.put).not.toHaveBeenCalled();
+  });
+  it('retains the saved state and reports failed saves', async () => {
+    vi.mocked(api.put).mockRejectedValue(new Error('Save failed'));
+    open(); await userEvent.click(await screen.findByRole('switch', { name: 'Show on website' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Save failed');
+    expect(screen.getByRole('switch', { name: 'Show on website' })).toBeChecked();
+  });
+});

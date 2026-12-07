@@ -14,7 +14,7 @@ interface RoomCardProps {
     status: string;
     guestName?: string;
   };
-  roomType?: { name: string; maxOccupancy?: number; bedType?: string };
+  roomType?: { showOnWebsite?: boolean; name: string; maxOccupancy?: number; bedType?: string };
   diary?: { guestName?: string | null; arrivalDate: string; departureDate: string };
   onOpen: () => void;
 }
@@ -61,6 +61,7 @@ export default function RoomCard({ propertyId, room, roomType, diary, onOpen }: 
         <span className="block text-base font-semibold leading-snug text-telivity-navy break-words">
           {name ?? t('rooms.typeUnavailable', { defaultValue: 'Room type unavailable' })}
         </span>
+        {roomType?.showOnWebsite === false && <span className="text-sm font-medium text-telivity-slate">Hidden from website</span>}
         <span className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-telivity-slate">
           {roomType?.maxOccupancy != null && (
             <span className="inline-flex items-center gap-1.5">

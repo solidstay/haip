@@ -1,8 +1,10 @@
-import { Injectable, Inject, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import { rooms, roomTypes, reservations, properties, auditLogs } from '@telivityhaip/database';
 import { randomUUID } from 'node:crypto';
 import { CreateIndividualRoomDto } from './dto/create-individual-room.dto';
+import { actorFields, type AuditActor } from '../../common/audit/audit-actor';
+import { WebsiteVisibilityDto } from './dto/website-visibility.dto';
 import { DRIZZLE } from '../../database/database.module';
 import { CreateRoomTypeDto } from './dto/create-room-type.dto';
 import { CreateRoomDto } from './dto/create-room.dto';
@@ -37,7 +39,8 @@ export class RoomService {
       .from(roomTypes)
       .where(
         and(eq(roomTypes.propertyId, propertyId), eq(roomTypes.isActive, true)),
-      );
+      )
+      .orderBy(roomTypes.sortOrder, roomTypes.createdAt, roomTypes.id);
   }
 
   async findRoomTypeById(id: string, propertyId: string) {
@@ -49,6 +52,27 @@ export class RoomService {
       throw new NotFoundException(`Room type ${id} not found`);
     }
     return roomType;
+  }
+
+  async setWebsiteVisibility(id: string, propertyId: string, dto: WebsiteVisibilityDto, actor: AuditActor) {
+    return this.db.transaction(async (tx: any) => {
+      // Shares the listing lock used by direct booking: a committed hide rejects new bookings.
+      const [current] = await tx.select().from(roomTypes)
+        .where(and(eq(roomTypes.id, id), eq(roomTypes.propertyId, propertyId))).for('update');
+      if (!current) throw new NotFoundException('Room type not found');
+      if (current.showOnWebsite !== dto.expectedShowOnWebsite) {
+        throw new ConflictException('Website visibility changed. Reload this room before saving.');
+      }
+      if (current.showOnWebsite === dto.showOnWebsite) return current;
+      const [updated] = await tx.update(roomTypes)
+        .set({ showOnWebsite: dto.showOnWebsite, updatedAt: new Date() })
+        .where(and(eq(roomTypes.id, id), eq(roomTypes.propertyId, propertyId))).returning();
+      await tx.insert(auditLogs).values({ propertyId, ...actorFields(actor), action: 'update',
+        entityType: 'room_type', entityId: id, description: 'room_type.website_visibility_updated',
+        previousValue: { showOnWebsite: current.showOnWebsite },
+        newValue: { showOnWebsite: dto.showOnWebsite } });
+      return updated;
+    });
   }
 
   async updateRoomType(id: string, propertyId: string, dto: UpdateRoomTypeDto) {

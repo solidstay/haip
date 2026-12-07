@@ -81,7 +81,10 @@ export class BookingEngineService {
 
     // Filter to publicly-sellable room types / rate plans only (fail-closed: an
     // empty allow-list sells nothing).
-    const sellableRoomTypes = new Set(config.sellableRoomTypeIds);
+    const visibleTypes = await this.db.select({ id: roomTypes.id }).from(roomTypes)
+      .where(and(eq(roomTypes.propertyId, propertyId), eq(roomTypes.isActive, true), eq(roomTypes.showOnWebsite, true)));
+    const visibleIds = new Set(visibleTypes.map((type: { id: string }) => type.id));
+    const sellableRoomTypes = new Set(config.sellableRoomTypeIds.filter((id: string) => visibleIds.has(id)));
     const sellableRatePlans = new Set(config.sellableRatePlanIds);
 
     const filteredResults = (result.results ?? []).map((property: any) => ({
@@ -173,6 +176,11 @@ export class BookingEngineService {
     const typeQuery = (db ?? this.db).select().from(roomTypes).where(and(eq(roomTypes.id, dto.roomTypeId), eq(roomTypes.propertyId, propertyId), eq(roomTypes.isActive, true)));
     const [roomType] = await (options?.lockForUpdate && typeof typeQuery.for === 'function'
       ? typeQuery.for('share') : typeQuery);
+    // Existing-stay amendments pass a scoped reservation exclusion internally.
+    // Public quote/book DTOs cannot set this option; new guest bookings stay blocked.
+    if (roomType?.showOnWebsite === false && !options?.excludeReservationId) {
+      throw new BadRequestException('Selected room is not available for direct booking');
+    }
     if (!roomType || dto.adults + (dto.children ?? 0) > roomType.maxOccupancy) {
       throw new BadRequestException('Selected room cannot accommodate this party');
     }

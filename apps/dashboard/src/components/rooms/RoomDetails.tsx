@@ -7,6 +7,7 @@ import { useProperty } from '../../context/PropertyContext';
 import { useAuth } from '../../context/AuthContext';
 import { useMediaList } from '../../hooks/useMedia';
 import MediaGallery from '../media/MediaGallery';
+import WebsiteVisibilityEditor from './WebsiteVisibilityEditor';
 import StatusBadge from '../ui/StatusBadge';
 import { AccommodationForm } from '../property/AccommodationEditor';
 import CleaningFeeEditor from '../property/CleaningFeeEditor';
@@ -74,7 +75,7 @@ function RoomPage({ propertyId, room, listing, shared }: { propertyId: string; r
       <h1 className="break-words text-2xl font-semibold text-telivity-navy">{listing.name}</h1>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-telivity-slate"><span>Room {room.number}</span><StatusBadge status={room.status} />{listing.maxOccupancy && <span>Up to {listing.maxOccupancy} guests</span>}</div>
     </header>
-    {shared && <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">This listing is shared by multiple rooms. Photos, descriptions, rates and cleaning fees apply to all rooms in the listing. Operational settings apply only to room {room.number}.</p>}
+    {shared && <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">This listing is shared by multiple rooms. Photos, descriptions, rates, cleaning fees and website visibility apply to all rooms in the listing. Operational settings apply only to room {room.number}.</p>}
     <div role="tablist" aria-label="Room detail sections" className="flex gap-1 overflow-x-auto border-b border-gray-200" onKeyDown={event => {
       const index = tabs.findIndex(tab => tab.id === activeTab);
       const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
@@ -89,7 +90,7 @@ function RoomPage({ propertyId, room, listing, shared }: { propertyId: string; r
     }}>
       {tabs.map(tab => <button key={tab.id} id={`room-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`room-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => selectTab(tab.id)} className={`min-h-[44px] shrink-0 border-b-2 px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-telivity-teal ${activeTab === tab.id ? 'border-telivity-teal text-telivity-navy' : 'border-transparent text-telivity-slate hover:text-telivity-navy'}`}>{tab.label}</button>)}
     </div>
-    <section id="room-panel-details" role="tabpanel" aria-labelledby="room-tab-details" tabIndex={0} hidden={activeTab !== 'details'}><AccommodationForm row={listing} propertyId={propertyId} unit={false} embedded /></section>
+    <section id="room-panel-details" role="tabpanel" aria-labelledby="room-tab-details" tabIndex={0} hidden={activeTab !== 'details'}><WebsiteVisibilityEditor propertyId={propertyId} listing={{ id: listing.id, showOnWebsite: listing.showOnWebsite }} shared={shared} /><AccommodationForm row={listing} propertyId={propertyId} unit={false} embedded /></section>
     <section id="room-panel-photos" role="tabpanel" aria-labelledby="room-tab-photos" tabIndex={0} hidden={activeTab !== 'photos'} className={card}>
       <h2 className="mb-2 text-lg font-semibold text-telivity-navy">Room photos</h2>
       <p className="mb-4 text-sm text-telivity-slate">These photos appear on this room’s guest listing.</p>

@@ -86,6 +86,7 @@ function makeService(overrides: Partial<Record<string, any>> = {}) {
   );
   return {
     svc,
+    search,
     config,
     runtimeConfig,
     availability,
@@ -572,5 +573,39 @@ describe('mandatory room cleaning fee', () => {
     const { svc, reservation } = setup();
     await expect(svc.book(PROP, { ...bookDto, expectedTotal: '200.00' })).rejects.toThrow(/Quote changed/);
     expect(reservation.create).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('website visibility', () => {
+  it('filters native guest search without changing staff search results', async () => {
+    const { svc, search } = makeService();
+    const result = { results: [{ roomTypes: [{ roomTypeId: RT, rates: [{ ratePlanId: RP }] }] }] };
+    search.search.mockResolvedValue(result);
+    const where = vi.fn().mockResolvedValue([]);
+    (svc as any).db = { select: () => ({ from: () => ({ where }) }) };
+    expect((await svc.search(PROP, bookDto)).results).toEqual([]);
+    expect(result.results[0].roomTypes).toHaveLength(1);
+    where.mockResolvedValue([{ id: RT }]);
+    expect((await svc.search(PROP, bookDto)).results).toHaveLength(1);
+  });
+  it('rejects a hidden listing even when its rate and booking allow-lists remain enabled', async () => {
+    const { svc, guest, reservation } = makeService({ roomType: { showOnWebsite: false } });
+    await expect(svc.quote(PROP, bookDto)).rejects.toThrow('not available for direct booking');
+    await expect(svc.book(PROP, bookDto)).rejects.toThrow('not available for direct booking');
+    expect(guest.create).not.toHaveBeenCalled();
+    expect(reservation.create).not.toHaveBeenCalled();
+  });
+  it('keeps internal amendments available for an existing reservation on a hidden listing', async () => {
+    const { svc, availability } = makeService({ roomType: { showOnWebsite: false } });
+    await expect(svc.quote(PROP, bookDto, undefined, { excludeReservationId: 'existing-reservation' })).resolves.toMatchObject({ roomTypeId: RT });
+    expect(availability.searchAvailability).toHaveBeenCalledWith(PROP, bookDto.checkIn, bookDto.checkOut, RT, undefined, { excludeReservationId: 'existing-reservation' });
+  });
+  it('rechecks visibility under the transaction lock for a previously open checkout', async () => {
+    const { svc } = makeService();
+    const lock = vi.fn().mockResolvedValue([{ id: RT, maxOccupancy: 4, showOnWebsite: false }]);
+    const tx = { select: () => ({ from: () => ({ where: () => ({ for: lock }) }) }) };
+    await expect(svc.quote(PROP, bookDto, tx, { lockForUpdate: true })).rejects.toThrow('not available for direct booking');
+    expect(lock).toHaveBeenCalledWith('share');
   });
 });
