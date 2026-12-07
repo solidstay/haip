@@ -86,6 +86,9 @@ export const ratePlans = pgTable('rate_plans', {
     }>
   >(),
 
+  importSource: varchar('import_source', { length: 160 }),
+  importRevision: timestamp('import_revision', { withTimezone: true }),
+
   // Metadata
   sortOrder: integer('sort_order').notNull().default(0),
 
@@ -102,6 +105,7 @@ export const rateRestrictions = pgTable('rate_restrictions', {
   propertyId: uuid('property_id').notNull().references(() => properties.id),
   ratePlanId: uuid('rate_plan_id').notNull().references(() => ratePlans.id),
 
+  importSource: varchar('import_source', { length: 160 }),
   // Date range this restriction applies to
   startDate: date('start_date').notNull(),
   endDate: date('end_date').notNull(),

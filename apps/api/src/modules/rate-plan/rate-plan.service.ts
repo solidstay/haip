@@ -4,8 +4,9 @@ import {
   Optional,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
-import { eq, and, lte, gte, sql } from 'drizzle-orm';
+import { eq, and, lte, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import { ratePlans, rateRestrictions, roomTypes, cancellationPolicies, groupProfiles, properties, rooms, reservations } from '@telivityhaip/database';
 import { DRIZZLE } from '../../database/database.module';
 import { WebhookService } from '../webhook/webhook.service';
@@ -440,16 +441,26 @@ export class RatePlanService {
 
   // --- Rate Restrictions ---
 
+  private async assertEditableWindow(tx: any, propertyId: string, ratePlanId: string, start: string, end: string) {
+    if (start > end) throw new BadRequestException('End date precedes start date');
+    const [overlap] = await tx.select({ id: rateRestrictions.id }).from(rateRestrictions).where(and(
+      eq(rateRestrictions.propertyId, propertyId), eq(rateRestrictions.ratePlanId, ratePlanId),
+      isNotNull(rateRestrictions.importSource), lte(rateRestrictions.startDate, end), gte(rateRestrictions.endDate, start),
+    )).limit(1);
+    if (overlap) throw new ConflictException('An imported calendar manages these dates');
+  }
+
   async createRestriction(
     ratePlanId: string,
     propertyId: string,
     dto: CreateRateRestrictionDto,
   ) {
-    await this.findById(ratePlanId, propertyId); // Verify rate plan exists + tenant scope
-    const [restriction] = await this.db
-      .insert(rateRestrictions)
-      .values({ ...dto, ratePlanId, propertyId })
-      .returning();
+    const restriction = await this.db.transaction(async (tx: any) => {
+      const plan = await this.findById(ratePlanId, propertyId, tx, true);
+      if (plan.importSource) await this.assertEditableWindow(tx, propertyId, ratePlanId, dto.startDate, dto.endDate);
+      const [created] = await tx.insert(rateRestrictions).values({ ...dto, ratePlanId, propertyId }).returning();
+      return created;
+    });
     await this.webhookService?.emit(
       'rate_restriction.created',
       'rate_restriction',
@@ -481,20 +492,18 @@ export class RatePlanService {
     id: string,
     propertyId: string,
     dto: UpdateRateRestrictionDto,
+    ratePlanId: string,
   ) {
-    const [restriction] = await this.db
-      .update(rateRestrictions)
-      .set({ ...dto, updatedAt: new Date() })
-      .where(
-        and(
-          eq(rateRestrictions.id, id),
-          eq(rateRestrictions.propertyId, propertyId),
-        ),
-      )
-      .returning();
-    if (!restriction) {
-      throw new NotFoundException(`Rate restriction ${id} not found`);
-    }
+    const restriction = await this.db.transaction(async (tx: any) => {
+      const plan = await this.findById(ratePlanId, propertyId, tx, true);
+      const scope = and(eq(rateRestrictions.id, id), eq(rateRestrictions.propertyId, propertyId), eq(rateRestrictions.ratePlanId, ratePlanId));
+      const [current] = await tx.select().from(rateRestrictions).where(scope).for('update');
+      if (!current) throw new NotFoundException(`Rate restriction ${id} not found`);
+      if (current.importSource) throw new ConflictException('This restriction is managed by an imported calendar');
+      if (plan.importSource) await this.assertEditableWindow(tx, propertyId, ratePlanId, dto.startDate ?? current.startDate, dto.endDate ?? current.endDate);
+      const [updated] = await tx.update(rateRestrictions).set({ ...dto, updatedAt: new Date() }).where(scope).returning();
+      return updated;
+    });
     await this.webhookService?.emit(
       'rate_restriction.updated',
       'rate_restriction',
@@ -509,12 +518,14 @@ export class RatePlanService {
     return restriction;
   }
 
-  async deleteRestriction(id: string, propertyId: string) {
+  async deleteRestriction(id: string, propertyId: string, ratePlanId: string) {
     const [restriction] = await this.db
       .delete(rateRestrictions)
       .where(
         and(
           eq(rateRestrictions.id, id),
+          eq(rateRestrictions.ratePlanId, ratePlanId),
+          isNull(rateRestrictions.importSource),
           eq(rateRestrictions.propertyId, propertyId),
         ),
       )

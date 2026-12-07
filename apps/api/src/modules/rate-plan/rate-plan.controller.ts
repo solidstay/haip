@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Delete,
   Param,
   Body,
@@ -19,10 +20,14 @@ import { UpdateRateRestrictionDto } from './dto/update-rate-restriction.dto';
 import { EffectiveRateQueryDto } from './dto/effective-rate-query.dto';
 import { resolvePropertyId } from '../../common/property-id';
 
+import { CurrentUser } from '../auth/current-user.decorator';
+import { ImportCalendarService } from './import-calendar.service';
+import { ImportCalendarDto } from './dto/import-calendar.dto';
+
 @ApiTags('rate-plans')
 @Controller('rate-plans')
 export class RatePlanController {
-  constructor(private readonly ratePlanService: RatePlanService) {}
+  constructor(private readonly ratePlanService: RatePlanService, private readonly calendars: ImportCalendarService) {}
 
   @Get()
   @RequirePermissions('rateplans.read')
@@ -100,6 +105,22 @@ export class RatePlanController {
     return this.ratePlanService.update(id, propertyId, dto);
   }
 
+  @Put(':id/import-calendar')
+  @RequirePermissions('rateplans.import')
+  @ApiOperation({ summary: 'Preview or replace the dated restrictions owned by an external source' })
+  importCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: ImportCalendarDto, @CurrentUser('sub') actor: string) {
+    return this.calendars.apply(propertyId, id, dto, actor);
+  }
+
+  @Delete(':id/import-calendar/:source')
+  @RequirePermissions('rateplans.manage')
+  @ApiOperation({ summary: 'Release the external calendar and restore the underlying rate plan' })
+  releaseCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('source') source: string, @CurrentUser('sub') actor: string) {
+    return this.calendars.release(propertyId, id, source, actor);
+  }
+
   // --- Restrictions sub-resource ---
 
   @Get(':id/restrictions')
@@ -132,12 +153,12 @@ export class RatePlanController {
   @ApiResponse({ status: 200, description: 'Restriction updated' })
   @ApiResponse({ status: 404, description: 'Restriction not found' })
   updateRestriction(
-    @Param('id', ParseUUIDPipe) _id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('restrictionId', ParseUUIDPipe) restrictionId: string,
     @Query('propertyId', ParseUUIDPipe) propertyId: string,
     @Body() dto: UpdateRateRestrictionDto,
   ) {
-    return this.ratePlanService.updateRestriction(restrictionId, propertyId, dto);
+    return this.ratePlanService.updateRestriction(restrictionId, propertyId, dto, id);
   }
 
   @Delete(':id/restrictions/:restrictionId')
@@ -147,10 +168,10 @@ export class RatePlanController {
   @ApiResponse({ status: 200, description: 'Restriction deleted' })
   @ApiResponse({ status: 404, description: 'Restriction not found' })
   deleteRestriction(
-    @Param('id', ParseUUIDPipe) _id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('restrictionId', ParseUUIDPipe) restrictionId: string,
     @Query('propertyId', ParseUUIDPipe) propertyId: string,
   ) {
-    return this.ratePlanService.deleteRestriction(restrictionId, propertyId);
+    return this.ratePlanService.deleteRestriction(restrictionId, propertyId, id);
   }
 }
