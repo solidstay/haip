@@ -42,7 +42,9 @@ it('sets up two properties together and requires a preview before enabling', asy
   await user.click(screen.getByRole('button',{name:'Set up matches'}));
   for (const [index, property] of properties.entries()) {
     await user.selectOptions(await screen.findByLabelText('Listing for '+property.name), index ? 'two' : 'one');
-    await user.selectOptions(screen.getByLabelText('Rate plan for '+property.name),'plan-'+property.id);
+    const form = within(screen.getByRole('group',{name:property.name}));
+    await form.findByRole('option',{name:'Studio · Flexible'});
+    await user.selectOptions(form.getByLabelText('Rate plan for '+property.name),'plan-'+property.id);
     await user.click(within(screen.getByRole('group',{name:property.name})).getByRole('button',{name:'Add match'}));
   }
   expect(screen.queryByRole('button',{name:/Enable sync/})).not.toBeInTheDocument();
@@ -59,7 +61,7 @@ it('sets up two properties together and requires a preview before enabling', asy
 it('limits individual actions to the property in view and keeps the default frequency at portfolio scope', async () => {
   scope.propertyId = 'north';
   const state = fixture();
-  Object.assign(state.properties[0], {enabled:true,accountId:'account',mappings:[{id:'one'}]});
+  Object.assign(state.properties[0], {enabled:true,accountId:'account',mappings:[{id:'one',pms:'test',ratePlanId:'plan-north',propertyId:'north',roomTypeId:'room'}]});
   const user = userEvent.setup();
   renderWithProviders(<PricingConnection />);
   expect(await screen.findByRole('checkbox',{name:'North House'})).toBeChecked();
@@ -67,4 +69,28 @@ it('limits individual actions to the property in view and keeps the default freq
   expect(screen.queryByLabelText('Default check frequency')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button',{name:'Check now'}));
   expect(api.post).toHaveBeenCalledWith(expect.stringMatching(/check$/),{version:1,propertyIds:['north']},expect.anything());
+});
+
+it('shows linked listing names in the property list and keeps both listings visible in setup', async () => {
+  const state = fixture();
+  for (const [index, property] of state.properties.entries()) {
+    Object.assign(property, {enabled:true,accountId:'account',mappings:[{
+      id:index?'two':'one',pms:'test',ratePlanId:'plan-'+property.propertyId,propertyId:property.propertyId,roomTypeId:'room',
+    }]});
+  }
+  const user = userEvent.setup();
+  renderWithProviders(<PricingConnection />);
+  const table = await screen.findByRole('region',{name:'Property sync'});
+  expect(within(table).getByRole('link',{name:'View rate plan for North listing at North House'}))
+    .toHaveAttribute('href','/rate-plans/plan-north?propertyId=portfolio&ratePropertyId=north');
+  expect(within(table).getByText('South listing')).toBeVisible();
+  await user.click(screen.getByRole('checkbox',{name:'North House'}));
+  await user.click(screen.getByRole('button',{name:'Set up matches'}));
+  const setup = within(screen.getByRole('group',{name:'North House'}));
+  const picker = setup.getByLabelText('Listing for North House');
+  expect(picker).toHaveValue('one');
+  expect(within(picker).getByRole('option',{name:'North listing · Matched to North House'})).toBeDisabled();
+  expect(within(picker).getByRole('option',{name:'South listing · Matched to South House'})).toBeDisabled();
+  expect(setup.getByText('All listings with Sync Prices on are already matched.')).toBeVisible();
+  expect(setup.getByRole('button',{name:'Add match'})).toBeDisabled();
 });
