@@ -35,8 +35,8 @@ export default function PricingSource({ plan }: { plan: CalendarConnection }) {
   if (!plan.importSource) return <p className="mb-4 text-sm text-telivity-slate">Prices and stay rules are managed in this PMS.</p>;
   const late = updateOverdue(plan);
   return <section aria-label="Pricing connection" className="mb-4 rounded-lg border border-gray-200 bg-white px-4 py-3">
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Link2 aria-hidden="true" size={17} className="text-telivity-slate" />
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-pricing-provider={status?.providerName}>
+      <Link2 aria-hidden="true" data-pricing-provider-fallback="" size={17} className="text-telivity-slate" />
       <h2 className="font-semibold text-telivity-navy">{sourceName(plan)} connection</h2>
       <span className={`rounded px-2 py-0.5 text-xs font-medium ${late ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-900'}`}>{late ? 'Update overdue' : 'Connected'}</span>
       {status?.providerUrl?.startsWith('https://') && <a className="ml-auto text-sm font-medium text-telivity-teal underline" href={status.providerUrl} target="_blank" rel="noopener noreferrer">Open {sourceName(plan)}</a>}

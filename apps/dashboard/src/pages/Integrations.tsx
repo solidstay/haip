@@ -289,7 +289,7 @@ export default function Integrations() {
         </button>
       </div>
 
-      {pricing.data?.available && <a className="mr-4 inline-flex text-sm font-medium text-telivity-teal underline" href={'/settings/integrations/pricing?propertyId=' + (propertyId ?? 'portfolio')}>Manage {pricing.data.provider}</a>}
+      {pricing.data?.available && <a className="mr-4 inline-flex text-sm font-medium text-telivity-teal underline" data-pricing-provider={pricing.data.provider} href={'/settings/integrations/pricing?propertyId=' + (propertyId ?? 'portfolio')}>Manage {pricing.data.provider}</a>}
       {propertyId && hasPermission('rateplans.read') && <a className="inline-flex text-sm font-medium text-telivity-teal underline" href={`/rate-plans?propertyId=${encodeURIComponent(propertyId)}`}>View pricing connections in Rate plans</a>}
 
       <div className="flex flex-wrap items-center gap-3">

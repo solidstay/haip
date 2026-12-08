@@ -135,7 +135,7 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
 
   return <section className="max-w-6xl space-y-4 pb-8 text-telivity-navy">
     <header>
-      <h1 className="text-2xl font-semibold">{state.provider}</h1>
+      <h1 className="text-2xl font-semibold" data-pricing-provider={state.provider}>{state.provider}</h1>
       <p className="mt-1 text-sm text-telivity-slate">Set up nightly pricing for one property or manage several together.</p>
     </header>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
