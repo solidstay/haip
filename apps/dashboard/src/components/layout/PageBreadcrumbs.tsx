@@ -24,6 +24,9 @@ export default function PageBreadcrumbs() {
         { label: property?.name ?? 'Add property' },
       ];
     }
+  } else if (parts[0] === 'settings' && parts[1] === 'integrations') {
+    trail = [{label:'Settings', href:scoped('/settings')}, {label:'Integrations', ...(parts[2] ? {href:scoped('/settings/integrations')} : {})}];
+    if (parts[2] === 'pricing') trail.push({label:'Pricing connection'});
   } else if (parts[0] === 'settings' && parts.length === 2 && ['roles', 'users', 'booking-engine'].includes(parts[1])) {
     const labels: Record<string, string> = { roles: 'Roles', users: 'Property users', 'booking-engine': 'Booking engine' };
     trail = [

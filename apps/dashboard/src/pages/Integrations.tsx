@@ -1,3 +1,4 @@
+import { usePricingAccess } from './PricingConnection';
 import { useEffect, useMemo, useState, Fragment } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plug, RefreshCw } from 'lucide-react';
@@ -214,6 +215,7 @@ function RedsysCredentialsForm({
 }
 
 export default function Integrations() {
+  const pricing = usePricingAccess();
   const { hasPermission } = useAuth();
   const { t } = useTranslation();
   const { propertyId } = useProperty();
@@ -287,6 +289,7 @@ export default function Integrations() {
         </button>
       </div>
 
+      {pricing.data?.available && <a className="mr-4 inline-flex text-sm font-medium text-telivity-teal underline" href={'/settings/integrations/pricing?propertyId=' + (propertyId ?? 'portfolio')}>Manage {pricing.data.provider}</a>}
       {propertyId && hasPermission('rateplans.read') && <a className="inline-flex text-sm font-medium text-telivity-teal underline" href={`/rate-plans?propertyId=${encodeURIComponent(propertyId)}`}>View pricing connections in Rate plans</a>}
 
       <div className="flex flex-wrap items-center gap-3">

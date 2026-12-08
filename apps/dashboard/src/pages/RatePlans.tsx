@@ -1,4 +1,5 @@
 import { CancellationPolicies, RateTermsEditor } from '../components/property/BookingTermsEditor';
+import { usePricingAccess } from './PricingConnection';
 import { useState } from 'react';
 import { Link, Routes, Route, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -455,6 +456,7 @@ function RestrictionsPanel({ ratePlanId, propertyId, currency, provider }: { rat
 
 // ---- Rate Plan Detail ----
 function RatePlanDetail() {
+  const pricing = usePricingAccess();
   const { t } = useTranslation();
   const { propertyId: selectedId, isPortfolioMode, properties, currencyCode } = useProperty();
   const [params] = useSearchParams();
@@ -511,6 +513,7 @@ function RatePlanDetail() {
       </div>
 
       <PricingSource plan={plan}/>
+      {pricing.data?.available && pricing.data.provider === plan.importStatus?.providerName && <Link className="mb-4 inline-block text-sm font-medium text-telivity-teal underline" to={'/settings/integrations/pricing?propertyId=' + (selectedId ?? 'portfolio')}>Manage pricing connection</Link>}
       {id && <RatePlanCalendar key={id} ratePlanId={id} propertyId={propertyId} connected={!!plan.importSource} variable={!!(plan.losAdjustments?.length || plan.occupancyBands?.length || plan.guestCountAdjustments?.length)}/>}
       <details className="mt-4 rounded-lg border border-gray-200 bg-white p-3"><summary className="cursor-pointer font-semibold">Plan settings and manual rules</summary>
       <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-6">

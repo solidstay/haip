@@ -1,3 +1,4 @@
+import PricingConnection, { usePricingAccess } from './PricingConnection';
 import { Link, useLocation, useSearchParams, Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Settings as SettingsIcon } from 'lucide-react';
@@ -18,6 +19,7 @@ export default function Settings() {
   const { propertyId, properties, propertiesLoading, propertiesError } = useProperty();
   const { hasRole, hasPermission } = useAuth();
   const { showLink } = useDashboardFeatures();
+  const pricing = usePricingAccess();
   const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const pathSection = pathname.split('/')[2];
@@ -28,10 +30,19 @@ export default function Settings() {
   const canManageUsers = hasRole('admin') || hasPermission('admin.users.manage');
   const canManageProperty = hasRole('admin') || hasPermission('settings.manage');
 
+  if (pathSection === 'integrations') {
+    if (pricing.isPending && hasRole('admin')) return <p role="status">Loading integrations…</p>;
+    if (!pricing.data?.available) return <p role="alert">Pricing settings are unavailable for this account.</p>;
+    if (pathname === '/settings/integrations/pricing') return <PricingConnection />;
+    return <section><h1 className="mb-5 text-2xl font-semibold text-telivity-navy">Integrations</h1>
+      <SettingsGroup title="Pricing" items={[{title: pricing.data.provider || 'Pricing account', description: 'Manage listing matches and automatic price checks.', to: scoped('/settings/integrations/pricing')}]} />
+    </section>;
+  }
   if (!pathSection && legacySection === 'property') return <Navigate to={scoped('/properties')} replace />;
   if (!pathSection && SECTIONS.includes(legacySection as Section)) return <Navigate to={scoped(`/settings/${legacySection}`)} replace />;
   if (!pathSection) {
     const general = [
+      pricing.data?.available && {title: 'Integrations', description: 'Manage pricing connections across properties.', to: scoped('/settings/integrations')},
       hasRole('admin') && { title: t('settings.staffAccess'), description: t('settings.staffAccessDescription'), to: '/admin/staff' },
       canManageRoles && { title: t('settings.tabs.roles'), description: t('settings.rolesDescription'), to: scoped('/settings/roles') },
       hasRole('admin') && { title: t('adminFeatures.title'), description: t('settings.featureControlsDescription'), to: '/admin/features' },
@@ -41,7 +52,7 @@ export default function Settings() {
       canManageProperty && { title: t('settings.tabs.bookingEngine'), description: t('settings.bookingEngineDescription'), to: scoped('/settings/booking-engine') },
       canManageUsers && { title: t('settings.propertyUsers'), description: t('settings.propertyUsersDescription'), to: scoped('/settings/users') },
       canManageProperty && showLink('/settings/webhooks') && { title: t('settings.tabs.webhooks'), description: t('settings.webhooksDescription'), to: scoped('/settings/webhooks') },
-      canManageProperty && showLink('/integrations') && { title: t('nav.integrations'), description: t('settings.integrationsDescription'), to: scoped('/integrations') },
+      canManageProperty && showLink('/integrations') && { title: pricing.data?.available ? 'Property integrations' : t('nav.integrations'), description: t('settings.integrationsDescription'), to: scoped('/integrations') },
       canManageProperty && showLink('/import') && { title: t('nav.import'), description: t('settings.importDescription'), to: scoped('/import') },
     ].filter(Boolean) as { title: string; description: string; to: string }[];
     return <section>
