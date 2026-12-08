@@ -58,7 +58,7 @@ function Job({ task }: { task: CleaningTask }) {
     },
     onSuccess: async (_result, name) => {
       await client.invalidateQueries({ queryKey: ['cleaning'] });
-      setDraft(undefined);
+      if (name === 'checklist' || name === 'complete') setDraft(undefined);
       setDialog(undefined);
       setDescription('');
       setLocation('');
