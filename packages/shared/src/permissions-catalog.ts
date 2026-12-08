@@ -49,6 +49,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   { key: 'tax.manage', label: 'Tax profiles & rules', group: 'Tax', navKey: '/tax' },
   { key: 'rateplans.read', label: 'View rate plans', group: 'Rate Plans', navKey: '/rate-plans' },
   { key: 'rateplans.import', label: 'Import dated rate calendars', group: 'Rate Plans' },
+  { key: 'rateplans.import.replace', label: 'Replace the source of a dated rate calendar', group: 'Rate Plans' },
   { key: 'rateplans.manage', label: 'Manage rate plans', group: 'Rate Plans' },
   { key: 'services.read', label: 'View stay services', group: 'Services', navKey: '/services' },
   { key: 'services.manage', label: 'Manage stay services & package components', group: 'Services' },

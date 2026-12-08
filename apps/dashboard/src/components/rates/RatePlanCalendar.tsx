@@ -25,7 +25,7 @@ export function stayRules(rules: StayRule[]) {
   return { minimum: `${minimum} ${minimum === 1 ? 'night' : 'nights'}`, other };
 }
 
-type Night = { date: string; price: number; rules: StayRule[] };
+type Night = { date: string; price: number | null; rules: StayRule[] };
 const dateKey = (date: Date) => format(date, 'yyyy-MM-dd');
 const step = (date: string, count: number) => dateKey(addDays(new Date(date + 'T12:00:00'), count));
 const arrow = 'rounded border border-gray-300 p-1.5 hover:bg-gray-50';
@@ -62,9 +62,9 @@ export default function RatePlanCalendar({ ratePlanId, propertyId, connected, va
         <tbody>{query.data.days.map(day => {
           const rules = stayRules(day.rules);
           return <tr key={day.date} className="border-b border-gray-100 last:border-0"><th scope="row" className={cell+' font-normal'}>{displayDay(day.date)}</th>
-            <td className={cell+' font-semibold tabular-nums'}>{roomPrice(day.price,query.data.currency)}
-              {connected && !day.rules.some(r=>r.imported) && <span className="block text-xs font-normal text-telivity-slate">PMS price</span>}</td>
-            <td className={cell}>{rules.minimum}</td><td className={cell}>{rules.other.join(' · ') || '—'}</td></tr>;
+            <td className={cell+' font-semibold tabular-nums'}>{day.price === null ? 'Prices unavailable' : roomPrice(day.price,query.data.currency)}
+              {connected && day.price !== null && !day.rules.some(r=>r.imported) && <span className="block text-xs font-normal text-telivity-slate">PMS price</span>}</td>
+            <td className={cell}>{day.price === null ? '—' : rules.minimum}</td><td className={cell}>{rules.other.join(' · ') || '—'}</td></tr>;
         })}</tbody></table>}
   </section>;
 }

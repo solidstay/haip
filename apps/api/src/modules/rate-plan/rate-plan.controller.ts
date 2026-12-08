@@ -22,12 +22,13 @@ import { resolvePropertyId } from '../../common/property-id';
 
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ImportCalendarService } from './import-calendar.service';
-import { ImportCalendarDto } from './dto/import-calendar.dto';
+import { StaffNotificationService } from '../staff-notifications/staff-notification.service';
+import { ImportCalendarDto, ImportedCalendarAlertDto, ReplaceImportedCalendarDto } from './dto/import-calendar.dto';
 
 @ApiTags('rate-plans')
 @Controller('rate-plans')
 export class RatePlanController {
-  constructor(private readonly ratePlanService: RatePlanService, private readonly calendars: ImportCalendarService) {}
+  constructor(private readonly ratePlanService: RatePlanService, private readonly calendars: ImportCalendarService, private readonly staffNotifications: StaffNotificationService) {}
 
   @Get()
   @RequirePermissions('rateplans.read')
@@ -119,6 +120,32 @@ export class RatePlanController {
   importCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
     @Body() dto: ImportCalendarDto, @CurrentUser('sub') actor: string) {
     return this.calendars.apply(propertyId, id, dto, actor);
+  }
+
+  @Get(':id/import-calendar-source')
+  @RequirePermissions('rateplans.import.replace')
+  @ApiOperation({ summary: 'Read the source currently attached to a rate plan' })
+  async calendarSource(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string) {
+    const plan = await this.ratePlanService.findById(id, propertyId);
+    return { source: plan.importSource ?? null };
+  }
+
+  @Put(':id/replace-import-calendar')
+  @RequirePermissions('rateplans.import.replace')
+  @ApiOperation({ summary: 'Preview or atomically replace a calendar after checking its expected source' })
+  replaceCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: ReplaceImportedCalendarDto, @CurrentUser('sub') actor: string) {
+    return this.calendars.apply(propertyId, id, dto, actor, dto.expectedSource);
+  }
+
+  @Post('import-calendar-alert')
+  @RequirePermissions('rateplans.import')
+  @ApiOperation({ summary: 'Raise one staff notification per overdue calendar import incident' })
+  async importAlert(@Query('propertyId', ParseUUIDPipe) propertyId: string, @Body() dto: ImportedCalendarAlertDto) {
+    await this.staffNotifications.create({ id: dto.episodeId, propertyId, type: 'pricing_sync_overdue',
+      severity: 'warning', title: 'Pricing sync is overdue',
+      message: 'Open the pricing integration for this property to check the connection and see the last published dates.' });
+    return { accepted: true };
   }
 
   @Delete(':id/import-calendar/:source')

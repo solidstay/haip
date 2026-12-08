@@ -5,7 +5,7 @@ import { CurrentUser, type AuthUser } from '../auth/current-user.decorator';
 import { PermissionsService } from '../auth/permissions.service';
 import { Roles } from '../auth/roles.decorator';
 
-const actions = new Set(['connect', 'discover', 'preview', 'enable', 'default-schedule', 'schedule', 'pause', 'resume', 'check']);
+const actions = new Set(['connect', 'discover', 'preview', 'enable', 'default-schedule', 'schedule', 'pause', 'resume', 'check', 'cancel-replacement']);
 
 @ApiTags('integrations')
 @Roles('admin')
@@ -57,6 +57,13 @@ export class PricingConnectionController {
   async status(@CurrentUser() user: AuthUser) {
     await this.scope(user);
     return this.adapter('/status');
+  }
+
+  @Get('backup') @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Export the encrypted pricing connection for recovery' })
+  async backup(@CurrentUser() user: AuthUser) {
+    await this.scope(user);
+    return this.adapter('/backup');
   }
 
   @Post(':action') @HttpCode(200) @Header('Cache-Control', 'no-store')

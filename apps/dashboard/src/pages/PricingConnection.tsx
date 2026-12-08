@@ -12,7 +12,7 @@ const field = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 tex
 const secondary = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50';
 const primary = 'min-h-11 rounded-lg bg-telivity-teal px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const time = (ms: number) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(ms);
-const day = (date: string) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'));
+const day = (date: string, year?: 'numeric') => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year, timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'));
 const frequency = (n: number) => n === 60 ? 'Every hour' : n === 1440 ? 'Daily' : 'Every ' + n / 60 + ' hours';
 const propertyCount = (count: number) => count + (count === 1 ? ' property' : ' properties');
 const unpack = (response: { data: any }) => response.data?.data ?? response.data;
@@ -23,7 +23,8 @@ interface Account { id: string; name: string; listings: Listing[] }
 interface Match { propertyId: string; accountId: string; mappings: Mapping[] }
 interface PropertySync extends Omit<Match, 'accountId'> {
   accountId: string | null; enabled: boolean; busy: boolean; intervalMinutes: number | null;
-  next: number | null; lastSuccess: number | null; error: string | null;
+  next: number | null; lastSuccess: number | null; pricesThrough?: string | null; error: string | null;
+  overdue?: boolean; pendingReplacement?: { mapping: Mapping } | null;
 }
 interface State {
   provider: string; propertyIds: string[]; version: number; accounts: Account[]; properties: PropertySync[];
@@ -32,13 +33,13 @@ interface State {
 interface Outcome { propertyId: string; error?: string }
 interface Preview {
   previewToken: string | null;
-  results: (Outcome & { from?: string; to?: string;
+  results: (Outcome & { from?: string; to?: string; replacement?: boolean;
     rooms?: { listing: string; currency: string; sample: { date: string; price: number; minStay: number; closedToArrival: boolean; closedToDeparture: boolean }[] }[] })[];
 }
 interface Plan { id: string; name: string; roomTypeId: string; type: string; isActive: boolean; channelCodes?: string[]; importSource?: string }
 interface Target { ratePlanId: string; roomTypeId: string; label: string; occupied: boolean }
 
-function matchesListing(mapping: Mapping, listing: Listing) {
+function matchesListing(mapping: Mapping, listing: Pick<Listing, 'id' | 'pms'>) {
   return mapping.id === listing.id && mapping.pms === listing.pms;
 }
 
@@ -82,6 +83,7 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
   const [override, setOverride] = useState('default');
   const currentPreview = preview?.version === state.version ? preview : null;
   const readyCount = currentPreview?.results.filter(row => !row.error).length ?? 0;
+  const replacing = currentPreview?.results.some(row => row.replacement && !row.error);
   const hasSelection = selected.length > 0;
   const selectedScopes = selected.map(p => p.propertyId);
 
@@ -106,9 +108,9 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
         const count = result.results?.filter((item: Outcome) => !item.error).length ?? 0;
         const messages: Record<string, string> = {
           connect: 'Account saved.', discover: 'Listings refreshed.', 'default-schedule': 'Default frequency saved.',
-          check: `Price check requested for ${propertyCount(count)}.`, enable: 'Sync enabled for the previewed matches.',
+          check: `Price check requested for ${propertyCount(count)}.`, enable: replacing ? 'Replacement queued. Current prices stay in use until the new calendar is accepted.' : 'Sync enabled for the previewed matches.',
           schedule: `Frequency saved for ${propertyCount(count)}.`, pause: `Paused sync for ${propertyCount(count)}. Current rates are retained.`,
-          resume: `Resumed sync for ${propertyCount(count)}.`,
+          resume: `Resumed sync for ${propertyCount(count)}.`, 'cancel-replacement': 'Replacement cancelled.',
         };
         setMessage(messages[action]);
       }
@@ -181,8 +183,8 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
             ref={input => { if (input) input.indeterminate = hasSelection && selected.length < visible.length; }}
             onChange={event => changeSelection(event.target.checked ? visible.map(p => p.propertyId) : [])} />Select all</label>
           <span className="mr-auto text-sm text-telivity-slate">{selected.length} selected</span>
-          <button className={secondary} disabled={!!pending || !hasSelection || !state.accounts.length} onClick={() => {
-            setDrafts(selected.map(p => ({ propertyId:p.propertyId, accountId:p.accountId ?? (state.accounts.length === 1 ? state.accounts[0].id : ''), mappings:p.mappings })));
+          <button className={secondary} disabled={!!pending || !selected.some(p => !p.pendingReplacement) || !state.accounts.length} onClick={() => {
+            setDrafts(selected.filter(p => !p.pendingReplacement).map(p => ({ propertyId:p.propertyId, accountId:p.accountId ?? (state.accounts.length === 1 ? state.accounts[0].id : ''), mappings:p.mappings })));
             setPreview(null);
           }}>Set up matches</button>
           <button className={secondary} disabled={!!pending || !selected.some(p => p.enabled && !p.busy)} onClick={() => act('check', {propertyIds:selectedScopes})}>Check now</button>
@@ -215,13 +217,27 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
                 </div>
               </div>
               <div>
-                <p className={p.error ? 'font-medium text-amber-900' : 'font-medium'}>{p.busy ? 'Checking…' : !p.mappings.length ? 'Ready to set up' : !p.enabled ? 'Paused' : p.error ? 'Needs attention' : 'Sync on'}</p>
+                <p className={p.error || p.overdue ? 'font-medium text-amber-900' : 'font-medium'}>
+                  {p.busy ? 'Checking…' : !p.mappings.length ? 'Ready to set up' : !p.enabled ? 'Paused'
+                    : p.error || p.overdue ? 'Needs attention' : p.pendingReplacement ? 'Replacement queued'
+                    : p.lastSuccess ? 'Up to date' : 'Waiting for first check'}
+                </p>
                 <p className="text-telivity-slate">{frequency(p.intervalMinutes ?? state.defaultIntervalMinutes)}{p.intervalMinutes === null && ' · Default'}</p>
+                {p.pendingReplacement && <div className="mt-1 text-telivity-slate">
+                  <p>Current prices stay in use until the replacement is accepted.</p>
+                  <button className="mt-1 text-sm font-medium underline disabled:opacity-50" disabled={!!pending || p.busy}
+                    onClick={() => act('cancel-replacement', {propertyIds:[p.propertyId]})}>Cancel replacement<span className="sr-only"> for {propertyName}</span></button>
+                </div>}
               </div>
               <div className="text-telivity-slate">
-                {p.lastSuccess !== null && <p>Last success · {time(p.lastSuccess)}</p>}
+                {p.pricesThrough && <p className="font-medium text-telivity-navy">Prices through {day(p.pricesThrough, 'numeric')}</p>}
+                {p.lastSuccess !== null && <p>Last successful check · {time(p.lastSuccess)}</p>}
                 {p.next !== null && <p>Next check · {p.next <= Date.now() ? 'Due now' : time(p.next)}</p>}
-                {p.error && <p className="mt-1 text-amber-900">{p.error}</p>}
+                {(p.error || p.overdue) && <div className="mt-1 text-amber-900">
+                  <p>{p.error || 'The scheduled price check is overdue.'}</p>
+                  {p.enabled && <button className="mt-1 text-sm font-medium underline disabled:opacity-50"
+                    disabled={!!pending || p.busy} onClick={() => act('check', {propertyIds:[p.propertyId]})}>Retry check<span className="sr-only"> for {propertyName}</span></button>}
+                </div>}
               </div>
             </li>;
           })}
@@ -276,7 +292,7 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
             </div>)}
           </div>;
         })}
-        {currentPreview.previewToken && <button className={primary+' mt-3'} disabled={!!pending} onClick={() => act('enable', {previewToken:currentPreview.previewToken})}>Enable sync for {propertyCount(readyCount)}</button>}
+        {currentPreview.previewToken && <button className={primary+' mt-3'} disabled={!!pending} onClick={() => act('enable', {previewToken:currentPreview.previewToken})}>{replacing ? 'Confirm changes for ' : 'Enable sync for '}{propertyCount(readyCount)}</button>}
       </section>}
     </section>}
   </section>;
@@ -288,6 +304,7 @@ function MatchEditor({ draft, name, accounts, saved, scopeId, used, propertyName
 }) {
   const [listingId, setListingId] = useState('');
   const [planId, setPlanId] = useState('');
+  const [editingRatePlan, setEditingRatePlan] = useState<string | null>(null);
   const account = accounts.find(a => a.id === draft.accountId);
   const savedAccount = accounts.find(a => a.id === saved?.accountId);
   const query = useQuery({
@@ -313,6 +330,8 @@ function MatchEditor({ draft, name, accounts, saved, scopeId, used, propertyName
     return {listing, status, available: listing.syncOn && !linkedHere};
   });
   const availableListings = listings.filter(row => row.available);
+  const changedMatch = saved?.mappings.find(old => draft.mappings.some(m => m.ratePlanId === old.ratePlanId && !matchesListing(old, m)));
+  const hasNewMatch = saved && draft.mappings.length > saved.mappings.length;
   const availablePlans = targets.filter(t => !t.occupied && !draft.mappings.some(m => m.ratePlanId === t.ratePlanId));
   const pickedListing = availableListings.find(({listing}) => listing.id === listingId)?.listing;
   const pickedPlan = availablePlans.find(t => t.ratePlanId === planId);
@@ -330,19 +349,47 @@ function MatchEditor({ draft, name, accounts, saved, scopeId, used, propertyName
   return <fieldset className="min-w-0 pb-4 pt-3" disabled={disabled}>
     <legend className="text-sm font-semibold">{name}</legend>
     <label className="grid max-w-sm gap-1 text-sm">Pricing account for {name}<select className={field} value={draft.accountId} onChange={e => {
-      onChange({...draft,accountId:e.target.value});setListingId('');setPlanId('');
+      onChange({...draft,accountId:e.target.value});setListingId('');setPlanId('');setEditingRatePlan(null);
     }}>
       <option value="">Choose account</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
     </select></label>
     {query.isError && <p role="alert" className="mt-2 text-sm">Room and rate plan names could not be loaded.</p>}
     {draft.mappings.length > 0 && <ul className="mt-2 space-y-1 text-sm">
-      {draft.mappings.map(m => <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1" key={m.ratePlanId}>
-        <span>{matchedListing(account, m)?.name ?? matchedListing(savedAccount, m)?.name ?? 'Matched listing'}</span>
-        <Link className="text-telivity-teal underline" to={planLink(m, scopeId)}>{targets.find(t => t.ratePlanId === m.ratePlanId)?.label ?? 'View rate plan'}</Link>
-        {!saved?.mappings.some(old => old.ratePlanId === m.ratePlanId) && <button className="text-telivity-teal underline" onClick={() => onChange({...draft,mappings:draft.mappings.filter(row => row.ratePlanId !== m.ratePlanId)})}>Remove match</button>}
-      </li>)}
+      {draft.mappings.map(m => {
+        const original = saved?.mappings.find(old => old.ratePlanId === m.ratePlanId);
+        const planName = targets.find(t => t.ratePlanId === m.ratePlanId)?.label ?? 'Rate plan';
+        const changed = original && !matchesListing(original, m);
+        return <li className="rounded-lg border border-gray-200 px-3 py-2" key={m.ratePlanId}>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span>{matchedListing(account, m)?.name ?? matchedListing(savedAccount, m)?.name ?? 'Matched listing'}</span>
+            <Link className="text-telivity-teal underline" to={planLink(m, scopeId)}>{planName}</Link>
+            {changed && <span className="text-telivity-slate">Replacement to preview</span>}
+            {original ? <>
+              <button className="text-telivity-teal underline disabled:opacity-50" type="button"
+                disabled={!!hasNewMatch || (!!changedMatch && changedMatch.ratePlanId !== m.ratePlanId)}
+                onClick={() => setEditingRatePlan(editingRatePlan === m.ratePlanId ? null : m.ratePlanId)}>Change listing<span className="sr-only"> for {planName}</span></button>
+              {changed && <button className="text-telivity-teal underline" type="button" onClick={() => {
+                onChange({...draft,mappings:draft.mappings.map(row => row.ratePlanId === m.ratePlanId ? original : row)});
+                setEditingRatePlan(null);
+              }}>Undo change</button>}
+            </> : <button className="text-telivity-teal underline" type="button"
+              onClick={() => onChange({...draft,mappings:draft.mappings.filter(row => row.ratePlanId !== m.ratePlanId)})}>Remove match</button>}
+          </div>
+          {editingRatePlan === m.ratePlanId && <label className="mt-2 grid max-w-sm gap-1 text-sm">Replacement listing for {planName}
+            <select className={field+' min-w-0'} value="" onChange={event => {
+              const next = availableListings.find(row => row.listing.id === event.target.value)?.listing;
+              if (!next) return;
+              onChange({...draft,mappings:draft.mappings.map(row => row.ratePlanId === m.ratePlanId ? {...row,id:next.id,pms:next.pms} : row)});
+              setEditingRatePlan(null);
+            }}>
+              <option value="">{availableListings.length ? 'Choose a replacement listing' : 'No other syncing listings are available'}</option>
+              {availableListings.map(({listing,status}) => <option key={listing.id} value={listing.id}>{listing.name}{status && ' · ' + status}</option>)}
+            </select>
+          </label>}
+        </li>;
+      })}
     </ul>}
-    {account && <>
+    {account && !changedMatch && <>
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <label className="grid min-w-0 w-full max-w-sm gap-1 text-sm">Listing for {name}
           <select className={field+' min-w-0'} value={listingValue} onChange={e => setListingId(e.target.value)}>

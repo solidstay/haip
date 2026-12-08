@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { eq, and, lte, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import { ratePlans, rateRestrictions, roomTypes, cancellationPolicies, groupProfiles, properties, rooms, reservations } from '@telivityhaip/database';
+import { importedCoverage } from './imported-coverage';
 import { DRIZZLE } from '../../database/database.module';
 import { WebhookService } from '../webhook/webhook.service';
 import { CreateRatePlanDto } from './dto/create-rate-plan.dto';
@@ -92,6 +93,13 @@ export class RatePlanService {
       (plan.validTo && lastConsumedNight > plan.validTo)
     ) {
       throw new BadRequestException('Rate plan is not valid for the complete stay');
+    }
+
+    if (plan.importSource) {
+      const coverage = importedCoverage(plan.importStatus);
+      if (!coverage || checkIn < coverage.from || lastConsumedNight > coverage.through) {
+        throw new BadRequestException('Nightly prices are not available for the complete stay');
+      }
     }
 
     // Restrictions overlapping the stay (scoped by property — multi-tenancy).
@@ -306,6 +314,12 @@ export class RatePlanService {
     const ratePlan = await this.findById(id, propertyId, db, lockForUpdate);
 
     const stayDate = context?.stayDate ?? context?.checkIn;
+    if (ratePlan.importSource && stayDate) {
+      const coverage = importedCoverage(ratePlan.importStatus);
+      if (!coverage || stayDate < coverage.from || stayDate > coverage.through) {
+        throw new BadRequestException('Nightly prices are not available for this date');
+      }
+    }
     let baseRate: number;
     if (ratePlan.type !== 'derived' || !ratePlan.parentRatePlanId) {
       baseRate = Number(ratePlan.baseAmount);
@@ -387,10 +401,12 @@ export class RatePlanService {
     ));
     const simple = plan.type !== 'derived' && !plan.occupancyBands?.length && !plan.losAdjustments?.length && !plan.guestCountAdjustments?.length;
     const days = [];
+    const coverage = importedCoverage(plan.importStatus);
     for (let i = 0; i < count; i++) {
       const date = this.addDaysIso(from, i);
       const rules = rows.filter((r: typeof rateRestrictions.$inferSelect) => r.startDate <= date && date <= r.endDate);
-      const price = simple ? this.pickDatedAmount(rules, Number(plan.baseAmount))
+      const hasPrice = !plan.importSource || (coverage && date >= coverage.from && date <= coverage.through);
+      const price = !hasPrice ? null : simple ? this.pickDatedAmount(rules, Number(plan.baseAmount))
         : (await this.calculateDerivedRate(id, propertyId, { stayDate: date, nights: 1, guests: 1 })).effectiveRate;
       days.push({ date, price, rules: rules.map((r: typeof rateRestrictions.$inferSelect) => ({
         minLos: r.minLos, maxLos: r.maxLos, isClosed: r.isClosed,

@@ -54,3 +54,13 @@ export class ImportCalendarDto {
   @IsOptional() @IsBoolean()
   preview?: boolean;
 }
+
+export class ReplaceImportedCalendarDto extends ImportCalendarDto {
+  @Matches(/^[A-Za-z0-9._:-]{1,160}$/)
+  expectedSource!: string;
+}
+
+export class ImportedCalendarAlertDto {
+  @IsUUID()
+  episodeId!: string;
+}

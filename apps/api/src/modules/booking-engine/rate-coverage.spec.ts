@@ -23,7 +23,7 @@ describe('public rate coverage', () => {
     const { service, db, where } = setup({ isEnabled: true, sellableRoomTypeIds: ['type-a'], sellableRatePlanIds: ['plan-a'] });
     const result = await service.getPublicRateCoverage(propertyId);
     expect(result).toEqual([{ roomTypeId: 'type-a', from: '2030-01-01', through: '2030-12-31' }]);
-    expect(Object.keys(db.select.mock.calls[0][0])).toEqual(['ratePlanId', 'roomTypeId', 'from', 'through']);
+    expect(Object.keys(db.select.mock.calls[0][0])).toEqual(['ratePlanId', 'roomTypeId', 'from', 'through', 'importSource', 'importStatus']);
     const sql = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
     expect(sql.params).toEqual([true, true, propertyId, true, 'plan-a', 'type-a']);
     expect(sql.sql).toContain('"room_types"."show_on_website"');
@@ -37,6 +37,17 @@ describe('public rate coverage', () => {
     const { service, db } = setup(config);
     expect(await service.getPublicRateCoverage(propertyId)).toEqual([]);
     expect(db.select).not.toHaveBeenCalled();
+  });
+  it('uses the imported window and omits unavailable imported plans', async () => {
+    const {service,where} = setup({isEnabled:true,sellableRoomTypeIds:['type-a'],sellableRatePlanIds:['plan-a','plan-b']});
+    where.mockResolvedValue([
+      {ratePlanId:'plan-a',roomTypeId:'type-a',from:'2030-01-03',through:null,
+        importSource:'feed', importStatus:{from:'2030-01-01',through:'2030-02-01'}},
+      {ratePlanId:'plan-b',roomTypeId:'type-a',from:null,through:null,importSource:'feed',importStatus:null},
+    ] as never);
+    expect(await service.getPublicRateCoverage(propertyId)).toEqual([
+      {ratePlanId:'plan-a',roomTypeId:'type-a',from:'2030-01-03',through:'2030-02-01'},
+    ]);
   });
   it('takes property scope from the verified booking key, never a caller query', async () => {
     const getPublicRateCoverage = vi.fn().mockResolvedValue([]);

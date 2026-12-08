@@ -45,6 +45,7 @@ export const INTEGRATION_CUSTOM_PERMISSION_ALLOWLIST: readonly string[] = [
   'rateplans.read',
   'rateplans.manage',
   'rateplans.import',
+  'rateplans.import.replace',
   'reports.view',
   'nightaudit.run',
   // Channel/iCal feed CRUD and property config are settings.manage routes

@@ -36,3 +36,26 @@ describe('external dated rate calendar', () => {
     }
   });
 });
+
+describe('changing imported calendar source', () => {
+  const replacement = { ...dto, source:'new:room', refreshedAt:'2026-03-01T09:00:00Z' };
+
+  it('replaces only the expected source and leaves unrelated staff dates in place', () => {
+    const manual = {...rows[0]!,startDate:'2026-03-20',endDate:'2026-03-20',importSource:null};
+    expect(compareCalendar(imported,[...rows,manual],replacement,dto.source))
+      .toMatchObject({write:replacement.nights,remove:rows});
+    expect(() => compareCalendar(imported, rows, replacement, 'unexpected')).toThrow(/source changed/);
+    expect(() => compareCalendar(imported, rows, replacement)).toThrow(/source/);
+  });
+
+  it('rejects an overlapping manual rule and an incomplete replacement', () => {
+    expect(() => compareCalendar(imported,[...rows,{...rows[0]!,importSource:null}],replacement,dto.source)).toThrow(/overlap/);
+    expect(() => compareCalendar(imported,rows,{...replacement,nights:[replacement.nights[0]!]},dto.source)).toThrow(/truncate/);
+  });
+
+  it('replays a successful replacement after a lost response', () => {
+    const replaced = {...imported,importSource:replacement.source,importRevision:new Date(replacement.refreshedAt)};
+    expect(compareCalendar(replaced,rows.map(r=>({...r,importSource:replacement.source})),replacement,dto.source))
+      .toMatchObject({write:[],remove:[]});
+  });
+});
