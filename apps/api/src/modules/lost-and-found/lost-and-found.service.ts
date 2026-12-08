@@ -50,7 +50,7 @@ export class LostAndFoundService {
     }
   }
 
-  async create(dto: CreateLostAndFoundItemDto) {
+  async create(dto: CreateLostAndFoundItemDto, reportedBy?: string) {
     if (dto.roomId) await this.verifyRoomOwnership(dto.roomId, dto.propertyId);
     if (dto.reservationId) await this.verifyReservationOwnership(dto.reservationId, dto.propertyId);
     if (dto.guestId) await this.verifyGuestAtProperty(dto.guestId, dto.propertyId);
@@ -70,6 +70,7 @@ export class LostAndFoundService {
         description: dto.description,
         tagCode: this.generateTagCode(),
         status: 'held',
+        reportedBy,
         foundAt,
         disposeAfter,
         notes: dto.notes,

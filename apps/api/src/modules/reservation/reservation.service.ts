@@ -303,6 +303,7 @@ export class ReservationService {
       return this.claimTransition(id, propertyId, ['confirmed'],
         { roomId: dto.roomId, status: 'assigned', updatedAt: new Date() }, 'assigned', tx);
     });
+    await this.webhookService.emit('reservation.room_assigned', 'reservation', id, { roomId: dto.roomId }, propertyId);
     return updated;
   }
 
@@ -666,7 +667,7 @@ export class ReservationService {
     // room transition, webhook) run ONLY if the claim succeeded.
     const updated = await this.db.transaction(async (tx: PostgresJsDatabase) => {
       await lockAllocationSnapshot(tx, reservation);
-      await assertRoomStayAvailable(tx, { ...reservation, roomId, excludeReservationId: id });
+      await assertRoomStayAvailable(tx, { ...reservation, roomId, excludeReservationId: id, requireGuestReady: true });
       return this.claimTransition(id, propertyId, ['assigned'], updateData, 'checked_in', tx);
     });
 
@@ -900,7 +901,7 @@ export class ReservationService {
     }
 
     if (reservation.roomId) {
-      await this.roomStatusService.markVacantDirty(reservation.roomId, reservation.propertyId);
+      await this.roomStatusService.markVacantDirty(reservation.roomId, reservation.propertyId, reservation.id);
     }
 
     await this.webhookService.emit(

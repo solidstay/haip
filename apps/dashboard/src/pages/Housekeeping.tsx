@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -25,6 +25,7 @@ import { api } from '../lib/api';
 import { PortfolioHousekeepingTasks } from './PortfolioWorklists';
 import { useProperty } from '../context/PropertyContext';
 import { useAuth } from '../context/AuthContext';
+import Turnovers from './Turnovers';
 import { type AdminUser } from '../hooks/useAdmin';
 import StatusBadge from '../components/ui/StatusBadge';
 import KpiCard from '../components/ui/KpiCard';
@@ -91,7 +92,7 @@ interface OpsForecast {
 }
 
 const TASK_COLUMNS = ['pending', 'assigned', 'in_progress', 'completed', 'inspected'];
-const HK_ROLE_KEYS = new Set(['housekeeping', 'housekeeping_manager', 'admin', 'general_manager']);
+const HK_ROLE_KEYS = new Set(['housekeeping', 'housekeeping_manager', 'staff_invite_housekeeping', 'staff_invite_housekeeping_manager', 'staff_invite_cleaning_worker', 'admin', 'general_manager']);
 
 const ROOM_STATUS_KEYS = [
   'vacant_clean',
@@ -919,6 +920,12 @@ function LostAndFoundPanel() {
     },
   });
 
+  const updateStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.patch('/v1/lost-and-found/' + id, { status }, { params: { propertyId } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['lost-and-found'] }),
+  });
+
   if (!propertyId) {
     return <div className="flex items-center justify-center h-64 text-telivity-mid-grey">{t('common.selectProperty')}</div>;
   }
@@ -949,11 +956,18 @@ function LostAndFoundPanel() {
             </tr>
           </thead>
           <tbody>
-            {items.map((item: { id: string; tagCode: string; description: string; status: string; foundAt: string; disposeAfter: string }) => (
+            {items.map((item: { id: string; tagCode: string; description: string; status: string; foundAt: string; disposeAfter: string; notes?: string }) => (
               <tr key={item.id} className="border-b border-gray-50">
                 <td className="px-4 py-3 text-sm font-medium text-telivity-navy">{item.tagCode}</td>
-                <td className="px-4 py-3 text-sm text-telivity-slate">{item.description}</td>
-                <td className="px-4 py-3"><StatusBadge status={item.status} label={t(`housekeeping.lostFound.statuses.${item.status}`, { defaultValue: item.status })} /></td>
+                <td className="px-4 py-3 text-sm text-telivity-slate"><span>{item.description}</span>
+                  {item.notes && <p className="text-xs text-telivity-slate">{item.notes}</p>}</td>
+                <td className="px-4 py-3">
+                  <select className="min-h-11 rounded-lg border border-gray-200 px-2 text-sm" aria-label={'Status for ' + item.tagCode}
+                    value={item.status} disabled={updateStatus.isPending}
+                    onChange={event => updateStatus.mutate({ id: item.id, status: event.target.value })}>
+                    {['held', 'returned', 'disposed'].map(status => <option key={status} value={status}>{t(`housekeeping.lostFound.statuses.${status}`)}</option>)}
+                  </select>
+                </td>
                 <td className="px-4 py-3 text-sm text-telivity-slate">{format(new Date(item.foundAt), 'yyyy-MM-dd')}</td>
                 <td className="px-4 py-3 text-sm text-telivity-slate">{format(new Date(item.disposeAfter), 'yyyy-MM-dd')}</td>
               </tr>
@@ -986,6 +1000,7 @@ function ServiceRequestsPanel() {
   const [statusFilter, setStatusFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState('');
+  const [roomId, setRoomId] = useState('');
   const [type, setType] = useState('service_request');
 
   const { data } = useQuery({
@@ -995,20 +1010,30 @@ function ServiceRequestsPanel() {
     enabled: !!propertyId,
   });
 
+  const units = useQuery({
+    queryKey: ['rooms', 'service-requests', propertyId],
+    queryFn: async (): Promise<{ id: string; number: string }[]> =>
+      (await api.get('/v1/rooms', { params: { propertyId } })).data,
+    enabled: !!propertyId,
+  });
+
   const requests = data?.data ?? data ?? [];
 
   const createMutation = useMutation({
-    mutationFn: () => api.post('/v1/service-requests', { propertyId, title, type }),
+    mutationFn: () => api.post('/v1/service-requests', { propertyId, title, type, roomId: roomId || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['service-requests'] });
       setCreateOpen(false);
       setTitle('');
+      setRoomId('');
     },
   });
 
   const taskMutation = useMutation({
     mutationFn: (id: string) => api.post(`/v1/service-requests/${id}/create-task`, { propertyId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['service-requests', 'housekeeping'] }),
+    onSuccess: async () => {
+      await Promise.all(['service-requests', 'housekeeping'].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
+    },
   });
 
   if (!propertyId) {
@@ -1042,10 +1067,12 @@ function ServiceRequestsPanel() {
           <tbody>
             {requests.map((req: { id: string; title: string; type: string; status: string; linkedTaskId?: string; roomId?: string }) => (
               <tr key={req.id} className="border-b border-gray-50">
-                <td className="px-4 py-3 text-sm font-medium text-telivity-navy">{req.title}</td>
+                <td className="px-4 py-3 text-sm font-medium text-telivity-navy">{req.title}{req.roomId && <p className="text-xs text-telivity-slate">{units.data?.find(unit => unit.id === req.roomId)?.number}</p>}</td>
                 <td className="px-4 py-3 text-sm text-telivity-slate">{t(`housekeeping.serviceRequests.types.${req.type}`, { defaultValue: req.type })}</td>
                 <td className="px-4 py-3"><StatusBadge status={req.status} label={t(`housekeeping.serviceRequests.statuses.${req.status}`, { defaultValue: req.status })} /></td>
                 <td className="px-4 py-3 text-right">
+                  {req.linkedTaskId && <Link className="text-xs text-telivity-teal underline"
+                    to={'/housekeeping?' + new URLSearchParams({ propertyId, taskId: req.linkedTaskId })}>Open task</Link>}
                   {!req.linkedTaskId && req.roomId && req.status === 'open' && (
                     <button onClick={() => taskMutation.mutate(req.id)} disabled={taskMutation.isPending} className="text-xs text-telivity-teal font-medium hover:underline">
                       {t('housekeeping.serviceRequests.createTask')}
@@ -1073,6 +1100,14 @@ function ServiceRequestsPanel() {
               ))}
             </select>
           </div>
+          <label className="block text-sm text-telivity-navy">
+            Unit
+            <select value={roomId} onChange={event => setRoomId(event.target.value)}
+              className="mt-1 min-h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm">
+              <option value="">Choose unit</option>
+              {units.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.number}</option>)}
+            </select>
+          </label>
           <button onClick={() => createMutation.mutate()} disabled={!title.trim() || createMutation.isPending} className="w-full bg-telivity-teal text-white rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50">
             {createMutation.isPending ? t('common.creating') : t('common.create')}
           </button>
@@ -1086,9 +1121,11 @@ function ServiceRequestsPanel() {
 export default function Housekeeping() {
   const { t } = useTranslation();
   const { isPortfolioMode } = useProperty();
-  const [tab, setTab] = useState<'dashboard' | 'tasks' | 'analytics' | 'lostFound' | 'serviceRequests'>('tasks');
-
-  if (isPortfolioMode) return <PortfolioHousekeepingTasks />;
+  const [tab, setTab] = useState<'dashboard' | 'tasks' | 'turnovers' | 'analytics' | 'lostFound' | 'serviceRequests'>('tasks');
+  const { search } = useLocation();
+  const activeTab = new URLSearchParams(search).has('taskId') ? 'tasks' : tab;
+  const tabs = isPortfolioMode ? ['tasks', 'turnovers'] as const
+    : ['dashboard', 'tasks', 'turnovers', 'lostFound', 'serviceRequests', 'analytics'] as const;
 
   return (
     <div>
@@ -1097,27 +1134,28 @@ export default function Housekeeping() {
         <h1 className="text-2xl font-semibold text-telivity-navy">{t('housekeeping.title')}</h1>
       </div>
 
-      <div className="flex gap-1 bg-white rounded-xl shadow-sm p-1 mb-4">
-        {(['dashboard', 'tasks', 'lostFound', 'serviceRequests', 'analytics'] as const).map((tabName) => (
+      <div className="flex flex-wrap gap-1 bg-white rounded-xl shadow-sm p-1 mb-4">
+        {tabs.map((tabName) => (
           <button
             key={tabName}
             onClick={() => setTab(tabName)}
             className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
-              tab === tabName ? 'bg-telivity-teal text-white' : 'text-telivity-slate hover:bg-telivity-light-grey'
+              activeTab === tabName ? 'bg-telivity-teal text-white' : 'text-telivity-slate hover:bg-telivity-light-grey'
             }`}
           >
             {tabName === 'lostFound' && <Package size={14} className="inline mr-1" />}
             {tabName === 'serviceRequests' && <ClipboardList size={14} className="inline mr-1" />}
-            {t(`housekeeping.tabs.${tabName}`)}
+            {tabName === 'turnovers' ? 'Turnovers' : t(`housekeeping.tabs.${tabName}`)}
           </button>
         ))}
       </div>
 
-      {tab === 'dashboard' && <HousekeepingDashboard />}
-      {tab === 'tasks' && <TaskBoard />}
-      {tab === 'lostFound' && <LostAndFoundPanel />}
-      {tab === 'serviceRequests' && <ServiceRequestsPanel />}
-      {tab === 'analytics' && <HousekeepingAnalytics />}
+      {activeTab === 'dashboard' && !isPortfolioMode && <HousekeepingDashboard />}
+      {activeTab === 'tasks' && (isPortfolioMode ? <PortfolioHousekeepingTasks /> : <TaskBoard />)}
+      {activeTab === 'turnovers' && <Turnovers />}
+      {activeTab === 'lostFound' && !isPortfolioMode && <LostAndFoundPanel />}
+      {activeTab === 'serviceRequests' && !isPortfolioMode && <ServiceRequestsPanel />}
+      {activeTab === 'analytics' && !isPortfolioMode && <HousekeepingAnalytics />}
     </div>
   );
 }

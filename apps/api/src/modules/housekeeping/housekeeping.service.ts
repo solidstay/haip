@@ -6,10 +6,11 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { eq, and, sql, desc, asc, inArray, gte, lt, lte, gt } from 'drizzle-orm';
-import { housekeepingTasks, rooms, reservations, guests, properties, roomTypes } from '@telivityhaip/database';
+import { eq, and, sql, desc, asc, inArray, gte, lt, lte, gt, ne, isNotNull } from 'drizzle-orm';
+import { housekeepingTasks, rooms, reservations, guests, properties, roomTypes, users, userRoles, rolePermissions } from '@telivityhaip/database';
 import { DRIZZLE } from '../../database/database.module';
 import { WebhookService, type WebhookPayload } from '../webhook/webhook.service';
+import { lockRoomInventory } from '../reservation/room-allocation';
 import { RoomStatusService } from '../room/room-status.service';
 import { type CreateTaskDto } from './dto/create-task.dto';
 import { type UpdateTaskDto } from './dto/update-task.dto';
@@ -24,6 +25,10 @@ import {
   VIP_EXTRA_ITEMS,
 } from './checklist-templates';
 
+type HousekeepingTask = typeof housekeepingTasks.$inferSelect;
+type TurnoverFields = Pick<Partial<HousekeepingTask>, 'reservationId' | 'turnoverSource' | 'readyBy' | 'vacantAt' | 'vacantBy'>;
+const PLANNED_STAY_STATUSES = ['confirmed', 'assigned', 'checked_in', 'stayover', 'due_out'] as const;
+
 @Injectable()
 export class HousekeepingService {
   constructor(
@@ -32,13 +37,13 @@ export class HousekeepingService {
     private readonly roomStatusService: RoomStatusService,
   ) {}
 
-  async create(dto: CreateTaskDto) {
+  async create(dto: CreateTaskDto, db = this.db, turnover: TurnoverFields = {}) {
     // FK ownership (security audit #6): verify roomId belongs to dto.propertyId
     // BEFORE generating the checklist or inserting the task. Without this, a
     // caller at property A could create a housekeeping task pointing at a room
     // in property B (and the checklist generator would happily read B's room
     // metadata — though the inner generate() lookups are now also scoped).
-    const [room] = await this.db
+    const [room] = await db
       .select({ id: rooms.id })
       .from(rooms)
       .where(and(eq(rooms.id, dto.roomId), eq(rooms.propertyId, dto.propertyId)));
@@ -62,7 +67,7 @@ export class HousekeepingService {
       }
     }
 
-    const [task] = await this.db
+    const [task] = await db
       .insert(housekeepingTasks)
       .values({
         propertyId: dto.propertyId,
@@ -75,6 +80,7 @@ export class HousekeepingService {
         serviceDate: new Date(dto.serviceDate),
         notes: dto.notes,
         checklist,
+        ...turnover,
       })
       .returning();
 
@@ -250,29 +256,32 @@ export class HousekeepingService {
     return updated;
   }
 
-  async startTask(taskId: string, propertyId: string) {
-    const task = await this.findByIdRaw(taskId, propertyId);
-
-    if (task.status !== 'assigned') {
-      throw new BadRequestException(
-        `Cannot start task in '${task.status}' status — must be assigned`,
-      );
-    }
-
-    // Bug 5: atomic claim
-    const updated = await this.claimTaskTransition(
-      taskId,
-      propertyId,
-      ['assigned'],
-      {
-        status: 'in_progress',
-        startedAt: new Date(),
-        updatedAt: new Date(),
-      },
-      'in_progress',
-    );
-
+  async startTask(taskId: string, propertyId: string, assignee?: string) {
+    const original = await this.findByIdRaw(taskId, propertyId);
+    const start = async (tx: any, task: HousekeepingTask) => {
+      this.requireAssignee(task, assignee);
+      if (task.status !== 'assigned') throw new BadRequestException(`Cannot start task in '${task.status}' status — must be assigned`);
+      if (task.turnoverSource) {
+        if (!task.vacantAt) throw new ConflictException('Confirm departure before starting this clean.');
+        const room = await this.assertVacantUnit(tx, task);
+        if (!['vacant_dirty', 'clean'].includes(room.status)) throw new ConflictException('The unit is no longer ready to clean.');
+      }
+      return this.claimTaskTransition(taskId, propertyId, ['assigned'], {
+        status: 'in_progress', startedAt: new Date(), updatedAt: new Date(),
+      }, 'in_progress', tx, assignee);
+    };
+    const updated = original.turnoverSource
+      ? await this.withTurnoverTask(taskId, propertyId, start)
+      : await start(this.db, original);
+    await this.emitTaskUpdate(updated);
     return updated;
+  }
+
+  async saveWorkerChecklist(id: string, propertyId: string, workerId: string, checklist: NonNullable<HousekeepingTask['checklist']>) {
+    const updated = await this.claimTaskTransition(id, propertyId, ['in_progress'], {
+      checklist, updatedAt: new Date(),
+    }, 'in_progress', this.db, workerId);
+    await this.emitTaskUpdate(updated);
   }
 
   async unassign(taskId: string, propertyId: string) {
@@ -349,9 +358,10 @@ export class HousekeepingService {
     return { assigned, total: tasks.length };
   }
 
-  async completeTask(taskId: string, propertyId: string, dto: CompleteTaskDto = {}) {
+  async completeTask(taskId: string, propertyId: string, dto: CompleteTaskDto = {}, assignee?: string) {
     const task = await this.findByIdRaw(taskId, propertyId);
 
+    this.requireAssignee(task, assignee);
     if (task.status !== 'in_progress') {
       throw new BadRequestException(
         `Cannot complete task in '${task.status}' status — must be in_progress`,
@@ -376,7 +386,8 @@ export class HousekeepingService {
       .where(eq(properties.id, propertyId));
 
     const requireInspection = (property?.settings as any)?.requireInspection ?? true;
-    if (!requireInspection) {
+    const controlsVacancy = task.type === 'checkout' || task.type === 'inspection';
+    if (!requireInspection || !controlsVacancy) {
       // Skip inspection — go straight to inspected
       updates['status'] = 'inspected';
       updates['inspectedAt'] = new Date();
@@ -385,23 +396,44 @@ export class HousekeepingService {
     // Bug 5: atomic claim FIRST — only a task still in_progress may
     // complete, and only one concurrent completion wins. Side effects
     // (room transitions, maintenance task, webhook) run after the claim.
-    const updated = await this.claimTaskTransition(
-      taskId,
-      propertyId,
-      ['in_progress'],
-      updates,
-      (updates['status'] as string),
-    );
-
-    // Transition room: vacant_dirty → clean (skip if already clean, e.g. after failed inspection)
-    const roomStatus = await this.roomStatusService.getRoomStatus(task.roomId, propertyId);
-    if (roomStatus.status === 'vacant_dirty') {
-      await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'clean');
-    }
-
-    if (!requireInspection) {
-      await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'inspected');
-      await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'guest_ready');
+    const complete = async (tx: any, current: HousekeepingTask) => {
+      this.requireAssignee(current, assignee);
+      return this.claimTaskTransition(taskId, propertyId, ['in_progress'], updates, String(updates['status']), tx, assignee);
+    };
+    let updated: HousekeepingTask;
+    if (task.turnoverSource) {
+      const completed = await this.withTurnoverTask(taskId, propertyId, async (tx, current) => {
+        const room = await this.assertVacantUnit(tx, current);
+        const result = await complete(tx, current);
+        if (room.status === 'vacant_dirty') {
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'clean', undefined, undefined, tx);
+        } else if (room.status !== 'clean') {
+          throw new ConflictException('The unit is no longer ready to clean.');
+        }
+        if (!requireInspection) {
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'inspected', undefined, undefined, tx);
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'guest_ready', undefined, undefined, tx);
+        }
+        return { result, previousStatus: room.status };
+      });
+      updated = completed.result;
+      const newStatus = requireInspection ? 'clean' : 'guest_ready';
+      if (completed.previousStatus !== newStatus) {
+        await this.webhookService.emit('room.status_changed', 'room', task.roomId,
+          { previousStatus: completed.previousStatus, newStatus }, propertyId);
+      }
+    } else {
+      updated = await complete(this.db, task);
+      if (controlsVacancy) {
+        const roomStatus = await this.roomStatusService.getRoomStatus(task.roomId, propertyId);
+        if (roomStatus.status === 'vacant_dirty') {
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'clean');
+        }
+        if (!requireInspection) {
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'inspected');
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'guest_ready');
+        }
+      }
     }
 
     await this.webhookService.emit(
@@ -446,16 +478,22 @@ export class HousekeepingService {
       if (dto.checklist) updates['checklist'] = dto.checklist;
       if (dto.notes !== undefined) updates['notes'] = dto.notes;
 
-      // Bug 5: atomic claim from 'completed'
-      const updated = await this.claimTaskTransition(
-        taskId,
-        propertyId,
-        ['completed'],
-        updates,
-        'inspected',
-      );
+      if (task.turnoverSource) {
+        const updated = await this.withTurnoverTask(taskId, propertyId, async (tx, current) => {
+          const room = await this.assertVacantUnit(tx, current);
+          if (room.status !== 'clean') throw new ConflictException('This unit is no longer ready for inspection.');
+          const result = await this.claimTaskTransition(taskId, propertyId, ['completed'], updates, 'inspected', tx);
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'inspected', undefined, undefined, tx);
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'guest_ready', undefined, undefined, tx);
+          return result;
+        });
+        await this.webhookService.emit('room.status_changed', 'room', task.roomId,
+          { previousStatus: 'clean', newStatus: 'guest_ready' }, propertyId);
+        await this.emitTaskUpdate(updated);
+        return updated;
+      }
 
-      // Transition room: clean → inspected → guest_ready
+      const updated = await this.claimTaskTransition(taskId, propertyId, ['completed'], updates, 'inspected');
       await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'inspected');
       await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'guest_ready');
 
@@ -523,12 +561,14 @@ export class HousekeepingService {
     allowedFromStatuses: string[],
     updateData: Record<string, unknown>,
     targetStatus: string,
-  ) {
+    db = this.db,
+    assignee?: string,
+  ): Promise<HousekeepingTask> {
     const statusCondition = allowedFromStatuses.length === 1
       ? eq(housekeepingTasks.status, allowedFromStatuses[0]! as any)
       : inArray(housekeepingTasks.status, allowedFromStatuses as any);
 
-    const claimed = await this.db
+    const claimed = await db
       .update(housekeepingTasks)
       .set(updateData)
       .where(
@@ -536,6 +576,7 @@ export class HousekeepingService {
           eq(housekeepingTasks.id, taskId),
           eq(housekeepingTasks.propertyId, propertyId),
           statusCondition,
+          assignee ? eq(housekeepingTasks.assignedTo, assignee) : undefined,
         ),
       )
       .returning();
@@ -544,7 +585,7 @@ export class HousekeepingService {
       return claimed[0];
     }
 
-    const [current] = await this.db
+    const [current] = await db
       .select()
       .from(housekeepingTasks)
       .where(
@@ -553,7 +594,7 @@ export class HousekeepingService {
           eq(housekeepingTasks.propertyId, propertyId),
         ),
       );
-    if (!current) {
+    if (!current || (assignee && current.assignedTo !== assignee)) {
       throw new NotFoundException(`Housekeeping task ${taskId} not found`);
     }
     throw new ConflictException(
@@ -898,41 +939,284 @@ export class HousekeepingService {
     return { created, skipped };
   }
 
+  async scheduleTurnover(propertyId: string, roomId: string, serviceDate: string, source: string, readyBy?: string) {
+    await this.resolveServiceDate(propertyId, serviceDate);
+    if (serviceDate < await this.getPropertyBusinessDate(propertyId)) throw new BadRequestException('Choose today or a future departure date.');
+    const task = await this.db.transaction(async (tx: any) => {
+      await this.lockTurnoverRoom(tx, roomId, propertyId);
+      const existing = await this.findUnitTurnover(tx, propertyId, roomId, serviceDate);
+      if (existing) {
+        if (existing.turnoverSource && existing.turnoverSource !== source) {
+          throw new ConflictException('This unit already has a turnover for that date.');
+        }
+        if (!['pending', 'assigned'].includes(existing.status) || existing.vacantAt) return existing;
+        const [updated] = await tx.update(housekeepingTasks).set({ turnoverSource: source, readyBy: readyBy ?? null })
+          .where(eq(housekeepingTasks.id, existing.id)).returning();
+        return updated;
+      }
+      return this.create({ propertyId, roomId, serviceDate, type: 'checkout' }, tx, { turnoverSource: source, readyBy });
+    });
+    await this.emitTaskUpdate(task);
+    return task;
+  }
+
+  async editTurnover(id: string, propertyId: string, serviceDate: string, readyBy?: string) {
+    await this.resolveServiceDate(propertyId, serviceDate);
+    const task = await this.db.transaction(async (tx: any) => {
+      const current = await this.findByIdRaw(id, propertyId, tx);
+      await this.lockTurnoverRoom(tx, current.roomId, propertyId);
+      const latest = await this.findByIdRaw(id, propertyId, tx);
+      if (latest.roomId !== current.roomId) throw new ConflictException('The unit changed. Refresh the turnover.');
+      if (!latest.turnoverSource || latest.vacantAt || !['pending', 'assigned'].includes(latest.status)) {
+        throw new ConflictException('Only a turnover waiting for departure can be edited.');
+      }
+      if (latest.reservationId && this.taskDate(latest) !== serviceDate) {
+        throw new BadRequestException('Change the departure date on the reservation.');
+      }
+      const other = await this.findUnitTurnover(tx, propertyId, latest.roomId, serviceDate);
+      if (other && other.id !== id) throw new ConflictException('This unit already has a turnover for that date.');
+      return this.claimTaskTransition(id, propertyId, ['pending', 'assigned'], {
+        serviceDate: new Date(serviceDate), readyBy: readyBy ?? null, updatedAt: new Date(),
+      }, 'scheduled', tx);
+    });
+    await this.emitTaskUpdate(task);
+    return task;
+  }
+
+  async confirmVacant(id: string, propertyId: string, actor: string | null, assignee?: string) {
+    const { task, previousStatus } = await this.withTurnoverTask(id, propertyId, async (tx, current) => {
+      this.requireAssignee(current, assignee);
+      if (!current.turnoverSource || current.reservationId) {
+        throw new BadRequestException('Release a reservation turnover by recording checkout.');
+      }
+      if (current.vacantAt) return { task: current, previousStatus: undefined };
+      if (!['pending', 'assigned'].includes(current.status)) throw new ConflictException('This turnover cannot be released.');
+      const today = await this.getPropertyBusinessDate(propertyId, tx);
+      if (this.taskDate(current) > today) throw new BadRequestException('The turnover is scheduled for a future date.');
+      const room = await this.assertVacantUnit(tx, current);
+      if (room.status !== 'vacant_dirty') {
+        // An external guest can leave while the PMS room still says guest ready.
+        // Confirming vacancy changes this unit only, never a reservation or its inventory.
+        await tx.update(rooms).set({ status: 'vacant_dirty', updatedAt: new Date() })
+          .where(and(eq(rooms.id, current.roomId), eq(rooms.propertyId, propertyId)));
+      }
+      const task = await this.claimTaskTransition(id, propertyId, ['pending', 'assigned'], {
+        vacantAt: new Date(), vacantBy: actor, updatedAt: new Date(),
+      }, 'released', tx, assignee);
+      return { task, previousStatus: room.status === 'vacant_dirty' ? undefined : room.status };
+    });
+    if (previousStatus) {
+      await this.webhookService.emit('room.status_changed', 'room', task.roomId,
+        { previousStatus, newStatus: 'vacant_dirty', turnoverTaskId: task.id }, propertyId);
+    }
+    await this.emitTaskUpdate(task);
+    return task;
+  }
+
+  async listCleaners(propertyId: string) {
+    return this.db.selectDistinct({ id: users.id, name: users.name }).from(userRoles)
+      .innerJoin(users, and(eq(users.id, userRoles.userId), eq(users.status, 'active')))
+      .innerJoin(rolePermissions, and(eq(rolePermissions.roleId, userRoles.roleId),
+        eq(rolePermissions.propertyId, userRoles.propertyId), eq(rolePermissions.permissionKey, 'housekeeping.work')))
+      .where(eq(userRoles.propertyId, propertyId)).orderBy(asc(users.name));
+  }
+
+  async turnoverList(propertyId: string, date?: string) {
+    const start = await this.resolveServiceDate(propertyId, date);
+    const end = this.addDays(start, 7);
+    const range = and(eq(housekeepingTasks.propertyId, propertyId), eq(housekeepingTasks.type, 'checkout'),
+      gte(housekeepingTasks.serviceDate, new Date(start)), lt(housekeepingTasks.serviceDate, new Date(end)));
+    const rows = await this.db.select({
+      task: housekeepingTasks, roomNumber: rooms.number, assigneeName: users.name, scheduledDeparture: reservations.departureDate,
+    }).from(housekeepingTasks)
+      .innerJoin(rooms, and(eq(rooms.id, housekeepingTasks.roomId), eq(rooms.propertyId, propertyId)))
+      .leftJoin(users, eq(users.id, housekeepingTasks.assignedTo))
+      .leftJoin(reservations, and(eq(reservations.id, housekeepingTasks.reservationId), eq(reservations.propertyId, propertyId)))
+      .where(range).orderBy(asc(housekeepingTasks.serviceDate), asc(rooms.number));
+    const details = await this.planningDetails(propertyId, rows.map((row: any) => row.task), start);
+    return { start, today: await this.getPropertyBusinessDate(propertyId), tasks: rows.map((row: any, i: number) => ({
+      ...row.task, ...details[i], roomNumber: row.roomNumber, assigneeName: row.assigneeName,
+      scheduledDeparture: row.scheduledDeparture ?? this.taskDate(row.task),
+    })) };
+  }
+
+  async planningDetails(propertyId: string, tasks: HousekeepingTask[], from: string) {
+    if (!tasks.length) return [];
+    const [property] = await this.db.select({ checkInTime: properties.checkInTime })
+      .from(properties).where(eq(properties.id, propertyId));
+    const arrivals: { roomId: string; arrivalDate: string; id: string }[] = await this.db.select({
+      roomId: reservations.roomId, arrivalDate: reservations.arrivalDate, id: reservations.id,
+    }).from(reservations).where(and(eq(reservations.propertyId, propertyId),
+      inArray(reservations.roomId, [...new Set(tasks.map(task => task.roomId))]),
+      inArray(reservations.status, [...PLANNED_STAY_STATUSES]), gte(reservations.arrivalDate, from)))
+      .orderBy(asc(reservations.arrivalDate));
+    return tasks.map(task => {
+      const date = this.taskDate(task);
+      const next = arrivals.find(arrival => arrival.roomId === task.roomId &&
+        arrival.id !== task.reservationId && arrival.arrivalDate >= date);
+      const sameDay = next?.arrivalDate === date;
+      return { date, nextArrival: next?.arrivalDate ?? null, sameDay: sameDay || !!task.readyBy,
+        readyBy: task.readyBy ?? (sameDay ? property?.checkInTime ?? '15:00' : null) };
+    });
+  }
+
+  @OnEvent('reservation.confirmed')
+  @OnEvent('reservation.room_assigned')
+  @OnEvent('reservation.room_moved')
+  @OnEvent('reservation.modified')
+  @OnEvent('reservation.checked_in')
+  @OnEvent('reservation.checked_out')
+  @OnEvent('reservation.cancelled')
+  @OnEvent('reservation.no_show')
+  async syncReservationTurnover(event: WebhookPayload) {
+    if (!event.propertyId) return;
+    await this.reconcileTurnover(event.propertyId, event.entityId);
+  }
+
+  async reconcileTurnover(propertyId: string, reservationId: string) {
+    const task = await this.db.transaction(async (tx: any) => {
+      const [stay] = await tx.select().from(reservations).where(and(
+        eq(reservations.propertyId, propertyId), eq(reservations.id, reservationId),
+      )).for('update');
+      if (!stay) return;
+      const [linked] = await tx.select().from(housekeepingTasks).where(and(
+        eq(housekeepingTasks.propertyId, propertyId), eq(housekeepingTasks.reservationId, reservationId),
+        ne(housekeepingTasks.status, 'skipped'),
+      ));
+      if (linked && ['in_progress', 'completed', 'inspected'].includes(linked.status)) return;
+      if (!stay.roomId || ![...PLANNED_STAY_STATUSES, 'checked_out'].includes(stay.status)) {
+        if (linked && !linked.vacantAt) return this.claimTaskTransition(linked.id, propertyId, ['pending', 'assigned'], {
+          status: 'skipped', updatedAt: new Date(),
+        }, 'skipped', tx);
+        return;
+      }
+      const roomIds = [...new Set<string>(linked ? [linked.roomId, stay.roomId] : [stay.roomId])].sort();
+      for (const roomId of roomIds) await this.lockTurnoverRoom(tx, roomId, propertyId);
+      const current = linked ? await this.findByIdRaw(linked.id, propertyId, tx) : undefined;
+      if (current && !['pending', 'assigned'].includes(current.status)) return;
+      const checkedOut = stay.status === 'checked_out';
+      const date = checkedOut ? await this.getPropertyBusinessDate(propertyId, tx, stay.checkedOutAt ?? new Date()) : stay.departureDate;
+      const existing = await this.findUnitTurnover(tx, propertyId, stay.roomId, date);
+      if (existing?.reservationId && existing.reservationId !== reservationId) {
+        throw new ConflictException('Another reservation already has a turnover for this unit and day.');
+      }
+      const vacancy = checkedOut ? { vacantAt: stay.checkedOutAt ?? new Date(), vacantBy: null } : {};
+      if (!current && !existing) {
+        return this.create({ propertyId, roomId: stay.roomId, serviceDate: date, type: 'checkout' }, tx,
+          { turnoverSource: 'reservation', reservationId, ...vacancy });
+      }
+      if (current && existing && current.id !== existing.id) {
+        if (!['pending', 'assigned'].includes(existing.status)) {
+          // A manual clean was already fulfilled on the actual departure date.
+          await this.claimTaskTransition(current.id, propertyId, ['pending', 'assigned'],
+            { status: 'skipped', updatedAt: new Date() }, 'skipped', tx);
+          return existing;
+        }
+        await this.claimTaskTransition(existing.id, propertyId, ['pending', 'assigned'],
+          { status: 'skipped', updatedAt: new Date() }, 'skipped', tx);
+      }
+      const target = current ?? existing;
+      if (!target || !['pending', 'assigned'].includes(target.status)) return;
+      const moved = target.roomId !== stay.roomId;
+      if (target.reservationId === reservationId && !moved && this.taskDate(target) === date &&
+          (!checkedOut || target.vacantAt)) return;
+      return this.claimTaskTransition(target.id, propertyId, ['pending', 'assigned'], {
+        roomId: stay.roomId, serviceDate: new Date(date), reservationId, turnoverSource: 'reservation',
+        ...(moved ? { assignedTo: null, assignedAt: null, status: 'pending', vacantAt: null, vacantBy: null } : {}),
+        ...vacancy, updatedAt: new Date(),
+      }, 'scheduled', tx);
+    });
+    if (task) await this.emitTaskUpdate(task);
+  }
+
+  async syncUpcomingTurnovers(propertyId: string) {
+    const today = await this.getPropertyBusinessDate(propertyId);
+    const upcoming: { id: string }[] = await this.db.select({ id: reservations.id }).from(reservations).where(and(
+      eq(reservations.propertyId, propertyId), inArray(reservations.status, [...PLANNED_STAY_STATUSES]),
+      isNotNull(reservations.roomId), gte(reservations.departureDate, today), lt(reservations.departureDate, this.addDays(today, 30)),
+    ));
+    const unreleased: { reservationId: string }[] = await this.db.select({ reservationId: housekeepingTasks.reservationId })
+      .from(housekeepingTasks).where(and(eq(housekeepingTasks.propertyId, propertyId),
+        inArray(housekeepingTasks.status, ['pending', 'assigned']), isNotNull(housekeepingTasks.reservationId),
+        sql`${housekeepingTasks.vacantAt} IS NULL`));
+    const ids = new Set([...upcoming.map(stay => stay.id), ...unreleased.map(task => task.reservationId)]);
+    for (const id of ids) await this.reconcileTurnover(propertyId, id);
+
+  }
+
+  private taskDate(task: HousekeepingTask) {
+    return task.serviceDate.toISOString().slice(0, 10);
+  }
+
+  private async findUnitTurnover(tx: any, propertyId: string, roomId: string, date: string): Promise<HousekeepingTask | undefined> {
+    const [task] = await tx.select().from(housekeepingTasks).where(and(
+      eq(housekeepingTasks.propertyId, propertyId), eq(housekeepingTasks.roomId, roomId),
+      eq(housekeepingTasks.type, 'checkout'), eq(housekeepingTasks.serviceDate, new Date(date)),
+      ne(housekeepingTasks.status, 'skipped'),
+    )).orderBy(sql`(${housekeepingTasks.turnoverSource} IS NOT NULL) DESC`, asc(housekeepingTasks.createdAt)).limit(1);
+    return task;
+  }
+
+  private async lockTurnoverRoom(tx: any, roomId: string, propertyId: string) {
+    const [room] = await tx.select().from(rooms).where(and(eq(rooms.id, roomId), eq(rooms.propertyId, propertyId))).for('update');
+    if (!room?.isActive) throw new NotFoundException('The unit is unavailable in this property.');
+    return room;
+  }
+
+  private async withTurnoverTask<T>(id: string, propertyId: string, action: (tx: any, task: HousekeepingTask) => Promise<T>): Promise<T> {
+    return this.db.transaction(async (tx: any) => {
+      const first = await this.findByIdRaw(id, propertyId, tx);
+      const [room] = await tx.select({ roomTypeId: rooms.roomTypeId }).from(rooms)
+        .where(and(eq(rooms.id, first.roomId), eq(rooms.propertyId, propertyId)));
+      if (!room) throw new NotFoundException('The unit is unavailable.');
+      await lockRoomInventory(tx, propertyId, room.roomTypeId);
+      await this.lockTurnoverRoom(tx, first.roomId, propertyId);
+      const fresh = await this.findByIdRaw(id, propertyId, tx);
+      if (fresh.roomId !== first.roomId) throw new ConflictException('The unit changed. Refresh the job.');
+      return action(tx, fresh);
+    });
+  }
+
+  private async assertVacantUnit(tx: any, task: HousekeepingTask) {
+    const room = await this.lockTurnoverRoom(tx, task.roomId, task.propertyId);
+    if (['occupied', 'out_of_order', 'out_of_service'].includes(room.status)) {
+      throw new ConflictException('The unit is occupied or out of service.');
+    }
+    const [occupied] = await tx.select({ id: reservations.id }).from(reservations).where(and(
+      eq(reservations.propertyId, task.propertyId), eq(reservations.roomId, task.roomId),
+      inArray(reservations.status, ['checked_in', 'stayover', 'due_out']),
+    )).limit(1);
+    if (occupied) throw new ConflictException('The unit still has a checked-in guest.');
+    return room;
+  }
+
+  private requireAssignee(task: HousekeepingTask, assignee?: string) {
+    if (assignee && task.assignedTo !== assignee) throw new NotFoundException('Cleaning job not found.');
+  }
+
+  async emitTaskUpdate(task: HousekeepingTask) {
+    await this.webhookService.emit('housekeeping.task_updated', 'housekeeping_task', task.id, {
+      roomId: task.roomId, status: task.status,
+    }, task.propertyId);
+  }
+
   @OnEvent('room.status_changed')
   async handleRoomStatusChanged(payload: WebhookPayload) {
-    if (payload.data['newStatus'] !== 'vacant_dirty') return;
+    if (payload.data['newStatus'] !== 'vacant_dirty' || payload.data['turnoverTaskId']) return;
+    if (typeof payload.data['checkoutReservationId'] === 'string') {
+      return this.reconcileTurnover(payload.propertyId!, payload.data['checkoutReservationId']);
+    }
 
     const propertyId = payload.propertyId!;
     const roomId = payload.entityId;
-
-    // Bug 6: resolve the service date in the property's local timezone, not
-    // server UTC. A 23:30 local checkout in America/Los_Angeles was landing
-    // on tomorrow's UTC date and creating the task under the wrong day.
     const today = await this.getPropertyBusinessDate(propertyId);
-
-    // Check for existing checkout task for this room + date to avoid duplicates
-    const [existing] = await this.db
-      .select({ id: housekeepingTasks.id })
-      .from(housekeepingTasks)
-      .where(
-        and(
-          eq(housekeepingTasks.propertyId, propertyId),
-          eq(housekeepingTasks.roomId, roomId),
-          eq(housekeepingTasks.serviceDate, new Date(today)),
-          eq(housekeepingTasks.type, 'checkout' as any),
-          sql`${housekeepingTasks.status} not in ('skipped', 'inspected')`,
-        ),
-      );
-
-    if (existing) return;
-
-    await this.create({
-      propertyId,
-      roomId,
-      type: 'checkout',
-      priority: 0,
-      serviceDate: today,
+    const task = await this.db.transaction(async (tx: any) => {
+      await this.lockTurnoverRoom(tx, roomId, propertyId);
+      const existing = await this.findUnitTurnover(tx, propertyId, roomId, today);
+      if (existing) return;
+      return this.create({ propertyId, roomId, type: 'checkout', priority: 0, serviceDate: today }, tx);
     });
+    if (task) await this.emitTaskUpdate(task);
   }
 
   private static readonly BUSINESS_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -952,8 +1236,8 @@ export class HousekeepingService {
   }
 
   private addDays(dateStr: string, days: number): string {
-    const d = new Date(dateStr + 'T00:00:00');
-    d.setDate(d.getDate() + days);
+    const d = new Date(dateStr + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + days);
     return d.toISOString().split('T')[0]!;
   }
 
@@ -992,8 +1276,8 @@ export class HousekeepingService {
    * configured timezone rather than server UTC. Intl.DateTimeFormat + en-CA
    * gives ISO-ordered parts which we concatenate directly.
    */
-  private async getPropertyBusinessDate(propertyId: string): Promise<string> {
-    const [property] = await this.db
+  async getPropertyBusinessDate(propertyId: string, db = this.db, at = new Date()): Promise<string> {
+    const [property] = await db
       .select({ timezone: properties.timezone })
       .from(properties)
       .where(eq(properties.id, propertyId));
@@ -1006,15 +1290,15 @@ export class HousekeepingService {
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',
-      }).format(new Date());
+      }).format(at);
     } catch {
       // Bad timezone on the property row — fall back to UTC rather than throw.
-      return new Date().toISOString().split('T')[0]!;
+      return at.toISOString().split('T')[0]!;
     }
   }
 
-  private async findByIdRaw(id: string, propertyId: string) {
-    const [task] = await this.db
+  private async findByIdRaw(id: string, propertyId: string, db = this.db): Promise<HousekeepingTask> {
+    const [task] = await db
       .select()
       .from(housekeepingTasks)
       .where(

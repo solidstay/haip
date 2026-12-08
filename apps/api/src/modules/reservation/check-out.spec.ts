@@ -160,7 +160,7 @@ describe('ReservationService — checkOut', () => {
     const db = createCheckOutDb();
     const svc = await createService(db);
     await svc.checkOut('res-001', 'prop-001');
-    expect(mockRoomStatusService.markVacantDirty).toHaveBeenCalledWith('room-001', 'prop-001');
+    expect(mockRoomStatusService.markVacantDirty).toHaveBeenCalledWith('room-001', 'prop-001', 'res-001');
   });
 
   it('should emit reservation.checked_out webhook', async () => {

@@ -44,8 +44,10 @@ export class RoomStatusService {
     propertyId: string,
     newStatus: RoomStatus,
     note?: string,
+    checkoutReservationId?: string,
+    db = this.db,
   ) {
-    const room = await this.findRoom(roomId, propertyId);
+    const room = await this.findRoom(roomId, propertyId, db);
     const currentStatus = room.status as RoomStatus;
     const allowed = VALID_TRANSITIONS[currentStatus] ?? [];
 
@@ -63,17 +65,17 @@ export class RoomStatusService {
       updates['maintenanceNotes'] = note;
     }
 
-    const [updated] = await this.db
+    const [updated] = await db
       .update(rooms)
       .set(updates)
       .where(and(eq(rooms.id, roomId), eq(rooms.propertyId, propertyId)))
       .returning();
 
-    await this.webhookService.emit(
+    if (db === this.db) await this.webhookService.emit(
       'room.status_changed',
       'room',
       updated.id,
-      { previousStatus: currentStatus, newStatus, roomNumber: room.number },
+      { previousStatus: currentStatus, newStatus, roomNumber: room.number, ...(checkoutReservationId ? { checkoutReservationId } : {}) },
       propertyId,
     );
 
@@ -84,8 +86,8 @@ export class RoomStatusService {
     return this.transitionStatus(roomId, propertyId, 'occupied');
   }
 
-  async markVacantDirty(roomId: string, propertyId: string) {
-    return this.transitionStatus(roomId, propertyId, 'vacant_dirty');
+  async markVacantDirty(roomId: string, propertyId: string, checkoutReservationId?: string) {
+    return this.transitionStatus(roomId, propertyId, 'vacant_dirty', undefined, checkoutReservationId);
   }
 
   async markOutOfOrder(roomId: string, propertyId: string, notes: string) {
@@ -134,8 +136,8 @@ export class RoomStatusService {
     return result;
   }
 
-  private async findRoom(roomId: string, propertyId: string) {
-    const [room] = await this.db
+  private async findRoom(roomId: string, propertyId: string, db = this.db) {
+    const [room] = await db
       .select()
       .from(rooms)
       .where(and(eq(rooms.id, roomId), eq(rooms.propertyId, propertyId)));

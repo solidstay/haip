@@ -31,6 +31,7 @@ export const lostAndFoundItems = pgTable('lost_and_found_items', {
   guestId: uuid('guest_id').references(() => guests.id),
   category: lostAndFoundCategoryEnum('category').notNull().default('general'),
   description: text('description').notNull(),
+  reportedBy: uuid('reported_by'),
   tagCode: varchar('tag_code', { length: 50 }).notNull(),
   status: lostAndFoundStatusEnum('status').notNull().default('held'),
   foundAt: timestamp('found_at', { withTimezone: true }).notNull().defaultNow(),

@@ -23,13 +23,68 @@ import { AutoAssignDto } from './dto/auto-assign.dto';
 import { CompleteTaskDto } from './dto/complete-task.dto';
 import { InspectTaskDto } from './dto/inspect-task.dto';
 
+import { CurrentUser, type AuthUser } from '../auth/current-user.decorator';
+import { PermissionsService } from '../auth/permissions.service';
+import { ScheduleTurnoverDto, UpdateTurnoverDto } from './dto/turnover.dto';
+
 @ApiTags('housekeeping')
 @Controller('housekeeping')
 export class HousekeepingController {
   constructor(
     private readonly housekeepingService: HousekeepingService,
     private readonly roomService: RoomService,
+    private readonly permissions: PermissionsService,
   ) {}
+
+  @Get('/turnovers')
+  @RequirePermissions('housekeeping.read')
+  @ApiOperation({ summary: 'List seven days of turnovers for a property' })
+  turnovers(@Query('propertyId', ParseUUIDPipe) propertyId: string, @Query('date') date?: string) {
+    return this.housekeepingService.turnoverList(propertyId, date);
+  }
+
+  @Post('/turnovers/sync')
+  @RequirePermissions('housekeeping.manage')
+  @ApiOperation({ summary: 'Reconcile upcoming assigned reservations into turnover tasks' })
+  async syncTurnovers(@Query('propertyId', ParseUUIDPipe) propertyId: string) {
+    await this.housekeepingService.syncUpcomingTurnovers(propertyId);
+    return { synced: true };
+  }
+
+  @Post('/turnovers')
+  @RequirePermissions('housekeeping.manage')
+  @ApiOperation({ summary: 'Schedule a manually verified external turnover' })
+  scheduleTurnover(@Query('propertyId', ParseUUIDPipe) propertyId: string, @Body() dto: ScheduleTurnoverDto) {
+    return this.housekeepingService.scheduleTurnover(propertyId, dto.roomId, dto.serviceDate, dto.source, dto.readyBy);
+  }
+
+  @Patch('/turnovers/:id')
+  @RequirePermissions('housekeeping.manage')
+  @ApiOperation({ summary: 'Edit a turnover waiting for departure' })
+  editTurnover(
+    @Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: UpdateTurnoverDto,
+  ) {
+    return this.housekeepingService.editTurnover(id, propertyId, dto.serviceDate, dto.readyBy);
+  }
+
+  @Patch('/turnovers/:id/vacant')
+  @RequirePermissions('housekeeping.manage')
+  @ApiOperation({ summary: 'Confirm vacancy for a manually scheduled turnover' })
+  async confirmVacant(
+    @Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @CurrentUser() user?: AuthUser,
+  ) {
+    const actor = user ? await this.permissions.findLocalUser(user.sub, user.email) : undefined;
+    return this.housekeepingService.confirmVacant(id, propertyId, actor?.id ?? null);
+  }
+
+  @Get('/cleaners')
+  @RequirePermissions('housekeeping.manage')
+  @ApiOperation({ summary: 'List cleaning workers assigned to this property' })
+  cleaners(@Query('propertyId', ParseUUIDPipe) propertyId: string) {
+    return this.housekeepingService.listCleaners(propertyId);
+  }
 
   @Get('/dashboard')
   @RequirePermissions('housekeeping.read')

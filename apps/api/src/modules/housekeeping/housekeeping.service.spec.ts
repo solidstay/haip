@@ -400,14 +400,20 @@ describe('HousekeepingService — CRUD', () => {
   });
 
   it('should auto-create checkout task on room.status_changed (vacant_dirty)', async () => {
-    const db = createMockDb({
+    const db: any = createMockDb({
       selectResult: [
         [{ timezone: 'UTC' }],     // property timezone (Bug 6)
-        [],                         // no existing checkout task (duplicate check)
         [{ id: 'room-001' }],      // FK ownership check in create()
         [{ isAccessible: false }], // room accessibility check
         [],                         // VIP check
       ],
+    });
+    db.transaction = async (run: (tx: unknown) => unknown) => run({
+      ...db,
+      select: vi.fn()
+        .mockReturnValueOnce({ from: () => ({ where: () => ({ for: async () => [{ isActive: true }] }) }) })
+        .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [] }) }) }) })
+        .mockImplementation(() => db.select()),
     });
     const svc = await createService(db);
     await svc.handleRoomStatusChanged({

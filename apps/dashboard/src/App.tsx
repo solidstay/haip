@@ -1,3 +1,4 @@
+import { useAuth } from './context/AuthContext';
 import { useDashboardFeatures } from './context/DashboardFeaturesContext';
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
@@ -21,6 +22,7 @@ const FrontDesk = lazy(() => import('./pages/FrontDesk'));
 const Reservations = lazy(() => import('./pages/Reservations'));
 const Guests = lazy(() => import('./pages/Guests'));
 const Rooms = lazy(() => import('./pages/Rooms'));
+const Cleaning = lazy(() => import('./pages/Cleaning'));
 const Housekeeping = lazy(() => import('./pages/Housekeeping'));
 const Folios = lazy(() => import('./pages/Folios'));
 const RatePlans = lazy(() => import('./pages/RatePlans'));
@@ -47,6 +49,13 @@ export default function App() {
   useRealtimeInvalidation();
   const { hasFeature } = useDashboardFeatures();
   const { pathname, search, hash } = useLocation();
+
+  const { authEnabled, hasRole } = useAuth();
+  const cleaningOnly = authEnabled && hasRole('cleaning_worker');
+  if (pathname === '/cleaning' || pathname === '/cleaning/') {
+    return <ErrorBoundary><Suspense fallback={<SkeletonPage />}><Cleaning /></Suspense></ErrorBoundary>;
+  }
+  if (cleaningOnly) return <Navigate to="/cleaning" replace />;
 
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return (
     <AdminLayout><ErrorBoundary><Suspense fallback={<SkeletonPage />}>

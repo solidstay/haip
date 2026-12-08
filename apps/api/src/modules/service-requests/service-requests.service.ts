@@ -124,43 +124,25 @@ export class ServiceRequestsService {
   }
 
   async createLinkedTask(id: string, dto: CreateTaskFromRequestDto) {
-    const request = await this.findById(id, dto.propertyId);
+    return this.db.transaction(async (tx: any) => {
+      const [request] = await tx.select().from(serviceRequests).where(and(
+        eq(serviceRequests.id, id), eq(serviceRequests.propertyId, dto.propertyId),
+      )).for('update');
+      if (!request) throw new NotFoundException('Service request not found');
+      if (request.linkedTaskId) throw new ConflictException('Service request already has a linked housekeeping task');
+      if (request.status !== 'open') throw new ConflictException('The service request is no longer open');
+      if (!request.roomId) throw new BadRequestException('Service request must have a room to create a housekeeping task');
 
-    if (request.linkedTaskId) {
-      throw new ConflictException('Service request already has a linked housekeeping task');
-    }
-    if (!request.roomId) {
-      throw new BadRequestException('Service request must have a room to create a housekeeping task');
-    }
-
-    const taskType = HK_LINKABLE_TYPES.has(request.type)
-      ? request.type
-      : 'maintenance';
-
-    const serviceDate =
-      dto.serviceDate ?? new Date().toISOString().slice(0, 10);
-
-    const task = await this.housekeepingService.create({
-      propertyId: dto.propertyId,
-      roomId: request.roomId,
-      type: taskType,
-      priority: request.priority,
-      serviceDate,
-      notes: request.description ?? request.title,
+      const taskType = HK_LINKABLE_TYPES.has(request.type) ? request.type : 'maintenance';
+      const serviceDate = dto.serviceDate ?? await this.housekeepingService.getPropertyBusinessDate(dto.propertyId, tx);
+      const task = await this.housekeepingService.create({
+        propertyId: dto.propertyId, roomId: request.roomId, type: taskType,
+        priority: request.priority, serviceDate, notes: request.description ?? request.title,
+      }, tx);
+      const [updated] = await tx.update(serviceRequests)
+        .set({ linkedTaskId: task.id, status: 'in_progress', updatedAt: new Date() })
+        .where(and(eq(serviceRequests.id, id), eq(serviceRequests.propertyId, dto.propertyId))).returning();
+      return { request: updated, task };
     });
-
-    const [updated] = await this.db
-      .update(serviceRequests)
-      .set({
-        linkedTaskId: task.id,
-        status: 'in_progress',
-        updatedAt: new Date(),
-      })
-      .where(
-        and(eq(serviceRequests.id, id), eq(serviceRequests.propertyId, dto.propertyId)),
-      )
-      .returning();
-
-    return { request: updated, task };
   }
 }

@@ -28,6 +28,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   { key: 'rooms.write', label: 'Manage rooms / room types', group: 'Rooms' },
   { key: 'media.manage', label: 'Manage photos', group: 'Rooms' },
   { key: 'housekeeping.read', label: 'View housekeeping', group: 'Housekeeping', navKey: '/housekeeping' },
+  { key: 'housekeeping.work', label: 'Work assigned cleaning tasks', group: 'Housekeeping' },
   { key: 'housekeeping.manage', label: 'Assign / inspect housekeeping', group: 'Housekeeping' },
   { key: 'ops.read', label: 'View property ops (lost & found, discrepancies, service requests)', group: 'Housekeeping' },
   { key: 'ops.manage', label: 'Manage property ops (lost & found, service requests)', group: 'Housekeeping' },
@@ -111,6 +112,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, readonly string[]> = {
     'accounting.manage',
     'payments.refund',
   ],
+  cleaning_worker: ['housekeeping.work'],
   housekeeping: ['dashboard.view', 'rooms.read', 'housekeeping.read', 'ops.read'],
   housekeeping_manager: [
     'dashboard.view',
@@ -243,6 +245,7 @@ export const SYSTEM_ROLE_LABELS: Record<string, string> = {
   front_desk: 'Front Desk',
   housekeeping: 'Housekeeping',
   housekeeping_manager: 'Housekeeping Manager',
+  cleaning_worker: 'Cleaning worker',
   night_auditor: 'Night Auditor',
   readonly: 'Read Only',
   general_manager: 'General Manager',

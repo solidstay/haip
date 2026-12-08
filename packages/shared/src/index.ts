@@ -75,6 +75,7 @@ export const WEBHOOK_EVENTS = {
   'reservation.note_added': 'reservation.note_added',
   'reservation.message_sent': 'reservation.message_sent',
   'reservation.bulk_action_completed': 'reservation.bulk_action_completed',
+  'reservation.room_assigned': 'reservation.room_assigned',
   'reservation.room_moved': 'reservation.room_moved',
   'reservation.guest_added': 'reservation.guest_added',
   'reservation.guest_removed': 'reservation.guest_removed',
@@ -108,6 +109,9 @@ export const WEBHOOK_EVENTS = {
 
   // Housekeeping events
   'housekeeping.task_assigned': 'housekeeping.task_assigned',
+  'housekeeping.item_reported': 'housekeeping.item_reported',
+  'housekeeping.issue_reported': 'housekeeping.issue_reported',
+  'housekeeping.task_updated': 'housekeeping.task_updated',
   'housekeeping.task_completed': 'housekeeping.task_completed',
 
   // Night audit events

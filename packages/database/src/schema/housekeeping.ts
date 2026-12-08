@@ -1,6 +1,7 @@
 import { pgTable, uuid, varchar, text, boolean, timestamp, jsonb, integer, pgEnum } from 'drizzle-orm/pg-core';
 import { properties } from './property.js';
 import { rooms } from './room.js';
+import { reservations } from './reservation.js';
 
 /**
  * Housekeeping task status (KB 5.6):
@@ -37,6 +38,12 @@ export const housekeepingTasks = pgTable('housekeeping_tasks', {
   type: housekeepingTaskTypeEnum('type').notNull(),
   status: housekeepingTaskStatusEnum('status').notNull().default('pending'),
   priority: integer('priority').notNull().default(0), // Higher = more urgent
+
+  reservationId: uuid('reservation_id').references(() => reservations.id, { onDelete: 'set null' }),
+  turnoverSource: varchar('turnover_source', { length: 60 }),
+  readyBy: varchar('ready_by', { length: 5 }),
+  vacantAt: timestamp('vacant_at', { withTimezone: true }),
+  vacantBy: uuid('vacant_by'),
 
   // Assignment
   assignedTo: uuid('assigned_to'), // Staff user ID

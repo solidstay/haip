@@ -33,13 +33,16 @@ export async function lockAllocationSnapshot(db: PostgresJsDatabase, snapshot: R
 /** Caller must hold the room-type inventory mutex through its write. Checkout is exclusive. */
 export async function assertRoomStayAvailable(db: PostgresJsDatabase, input: {
   propertyId: string; roomTypeId: string; roomId: string;
-  arrivalDate: string; departureDate: string; excludeReservationId?: string;
+  arrivalDate: string; departureDate: string; excludeReservationId?: string; requireGuestReady?: boolean;
 }) {
   const { propertyId, roomTypeId, roomId, arrivalDate, departureDate } = input;
-  const [room] = await db.select({ id: rooms.id }).from(rooms).where(and(
+  const [room] = await db.select({ id: rooms.id, status: rooms.status }).from(rooms).where(and(
     eq(rooms.id, roomId), eq(rooms.propertyId, propertyId), eq(rooms.roomTypeId, roomTypeId), eq(rooms.isActive, true),
   ));
   if (!room) throw new BadRequestException('Selected room is not active in this property and room type');
+  if (input.requireGuestReady && !['guest_ready', 'vacant_clean'].includes(room.status)) {
+    throw new ConflictException('The unit must be guest ready before check-in.');
+  }
   const [overlap] = await db.select({ id: reservations.id }).from(reservations).where(and(
     eq(reservations.propertyId, propertyId), eq(reservations.roomId, roomId),
     notInArray(reservations.status, ['cancelled', 'no_show', 'checked_out']),

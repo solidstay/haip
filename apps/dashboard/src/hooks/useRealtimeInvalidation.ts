@@ -126,7 +126,9 @@ export function realtimeQueryKeys(
     return [['rooms'], ['rooms', propertyId], ['housekeeping'], ['housekeeping', propertyId]];
   }
   if (payload.event.startsWith('housekeeping.')) {
-    return [['housekeeping'], ['housekeeping', propertyId], ['rooms'], ['rooms', propertyId]];
+    return [['housekeeping'], ['housekeeping', propertyId], ['cleaning'], ['rooms'], ['rooms', propertyId],
+      ...(payload.event === 'housekeeping.item_reported' ? [['lost-and-found']] : []),
+      ...(payload.event === 'housekeeping.issue_reported' ? [['service-requests']] : [])];
   }
   if (payload.event.startsWith('channel.')) return [['channels'], ['channels', propertyId]];
   if (payload.event.startsWith('agent.')) {
