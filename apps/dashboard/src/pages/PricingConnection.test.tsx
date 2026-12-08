@@ -32,7 +32,8 @@ it('previews the same listing for two properties before enabling', async () => {
   fixture();
   vi.mocked(api.post).mockImplementation(async path => {
     if (path.endsWith('preview')) return {data:{previewToken:'preview-token',results:properties.map(p => ({
-      propertyId:p.id,from:'2026-07-01',to:'2026-09-28',rooms:[{listing:'one',currency:'GBP',sample:[{date:'2026-07-01',price:80,minStay:2}]}],
+      propertyId:p.id,to:'2027-06-30',rooms:[{listing:'one',currency:'GBP',to:p.id==='south' ? '2027-05-01' : '2027-06-30',
+        limitedByPlanEnd:p.id==='south',sample:[{date:'2026-07-01',price:80,minStay:2}]}],
     }))}};
     return {data:{}};
   });
@@ -50,6 +51,8 @@ it('previews the same listing for two properties before enabling', async () => {
   expect(screen.queryByRole('button',{name:/Enable sync/})).not.toBeInTheDocument();
   await user.click(screen.getByRole('button',{name:'Preview prices'}));
   expect(await screen.findAllByText('2-night minimum')).toHaveLength(2);
+  expect(screen.getAllByText(/Last bookable night.*2027/)).toHaveLength(2);
+  expect(screen.getByText('· Rate plan ends on this date')).toBeVisible();
   expect(api.post).toHaveBeenCalledWith(expect.stringMatching(/preview$/),expect.objectContaining({matches:[
     expect.objectContaining({propertyId:'north',accountId:'account',mappings:[expect.objectContaining({id:'one',ratePlanId:'plan-north'})]}),
     expect.objectContaining({propertyId:'south',accountId:'account',mappings:[expect.objectContaining({id:'one',ratePlanId:'plan-south'})]}),
