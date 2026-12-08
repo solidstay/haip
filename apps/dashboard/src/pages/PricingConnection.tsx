@@ -304,11 +304,15 @@ function MatchEditor({ draft, name, accounts, saved, scopeId, used, propertyName
   });
   const targets = query.data ?? [];
   const listings = (account?.listings ?? []).map(listing => {
-    const owner = used.find(mapping => matchesListing(mapping, listing));
-    const status = owner ? 'Matched to ' + propertyName(owner.propertyId) : listing.syncOn ? '' : 'Sync Prices is off';
-    return {listing, status};
+    const linkedHere = draft.mappings.some(mapping => matchesListing(mapping, listing));
+    const otherProperties = [...new Set(used.filter(mapping => mapping.propertyId !== draft.propertyId && matchesListing(mapping, listing))
+      .map(mapping => propertyName(mapping.propertyId)))];
+    const status = !listing.syncOn ? 'Sync Prices is off'
+      : linkedHere ? 'Matched here'
+      : otherProperties.length ? 'Also used by ' + otherProperties.join(', ') : '';
+    return {listing, status, available: listing.syncOn && !linkedHere};
   });
-  const availableListings = listings.filter(row => !row.status);
+  const availableListings = listings.filter(row => row.available);
   const availablePlans = targets.filter(t => !t.occupied && !draft.mappings.some(m => m.ratePlanId === t.ratePlanId));
   const pickedListing = availableListings.find(({listing}) => listing.id === listingId)?.listing;
   const pickedPlan = availablePlans.find(t => t.ratePlanId === planId);
@@ -343,7 +347,7 @@ function MatchEditor({ draft, name, accounts, saved, scopeId, used, propertyName
         <label className="grid min-w-0 w-full max-w-sm gap-1 text-sm">Listing for {name}
           <select className={field+' min-w-0'} value={listingValue} onChange={e => setListingId(e.target.value)}>
             <option value="">{listings.length ? 'Choose listing' : 'No listings in this account'}</option>
-            {listings.map(({listing, status}) => <option key={listing.pms + '/' + listing.id} value={listing.id} disabled={Boolean(status)}>
+            {listings.map(({listing, status, available}) => <option key={listing.pms + '/' + listing.id} value={listing.id} disabled={!available}>
               {listing.name}{status && ' · ' + status}
             </option>)}
           </select>
@@ -356,8 +360,14 @@ function MatchEditor({ draft, name, accounts, saved, scopeId, used, propertyName
         </label>
         <button className={secondary} disabled={!pickedListing || !pickedPlan} onClick={addMatch}>Add match</button>
       </div>
+      {pickedListing && listings.find(row => row.listing === pickedListing)?.status && <p className="mt-2 text-sm text-telivity-slate">
+        The same nightly prices and stay rules will be used at each property linked to this listing.
+      </p>}
+      {query.isSuccess && !availablePlans.length && <p className="mt-2 text-sm text-telivity-slate">
+        A new match needs an available direct-booking rate plan at this property.
+      </p>}
       {listings.some(({listing}) => listing.syncOn) && !availableListings.length && <p className="mt-2 text-sm text-telivity-slate">
-        All listings with Sync Prices on are already matched.
+        All syncing listings in this account are already matched at this property.
       </p>}
     </>}
   </fieldset>;

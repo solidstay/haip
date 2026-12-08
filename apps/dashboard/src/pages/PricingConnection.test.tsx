@@ -28,11 +28,11 @@ function fixture() {
 }
 beforeEach(() => { vi.clearAllMocks();scope.propertyId = 'portfolio'; });
 
-it('sets up two properties together and requires a preview before enabling', async () => {
+it('previews the same listing for two properties before enabling', async () => {
   fixture();
   vi.mocked(api.post).mockImplementation(async path => {
-    if (path.endsWith('preview')) return {data:{previewToken:'preview-token',results:properties.map((p,i) => ({
-      propertyId:p.id,from:'2026-07-01',to:'2026-09-28',rooms:[{listing:i?'two':'one',currency:'GBP',sample:[{date:'2026-07-01',price:80,minStay:2}]}],
+    if (path.endsWith('preview')) return {data:{previewToken:'preview-token',results:properties.map(p => ({
+      propertyId:p.id,from:'2026-07-01',to:'2026-09-28',rooms:[{listing:'one',currency:'GBP',sample:[{date:'2026-07-01',price:80,minStay:2}]}],
     }))}};
     return {data:{}};
   });
@@ -40,8 +40,8 @@ it('sets up two properties together and requires a preview before enabling', asy
   renderWithProviders(<PricingConnection />);
   await user.click(await screen.findByRole('checkbox',{name:'Select all'}));
   await user.click(screen.getByRole('button',{name:'Set up matches'}));
-  for (const [index, property] of properties.entries()) {
-    await user.selectOptions(await screen.findByLabelText('Listing for '+property.name), index ? 'two' : 'one');
+  for (const property of properties) {
+    await user.selectOptions(await screen.findByLabelText('Listing for '+property.name), 'one');
     const form = within(screen.getByRole('group',{name:property.name}));
     await form.findByRole('option',{name:'Studio · Flexible'});
     await user.selectOptions(form.getByLabelText('Rate plan for '+property.name),'plan-'+property.id);
@@ -52,7 +52,7 @@ it('sets up two properties together and requires a preview before enabling', asy
   expect(await screen.findAllByText('2-night minimum')).toHaveLength(2);
   expect(api.post).toHaveBeenCalledWith(expect.stringMatching(/preview$/),expect.objectContaining({matches:[
     expect.objectContaining({propertyId:'north',accountId:'account',mappings:[expect.objectContaining({id:'one',ratePlanId:'plan-north'})]}),
-    expect.objectContaining({propertyId:'south',accountId:'account',mappings:[expect.objectContaining({id:'two',ratePlanId:'plan-south'})]}),
+    expect.objectContaining({propertyId:'south',accountId:'account',mappings:[expect.objectContaining({id:'one',ratePlanId:'plan-south'})]}),
   ]}),expect.anything());
   await user.click(screen.getByRole('button',{name:'Enable sync for 2 properties'}));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith(expect.stringMatching(/enable$/),{version:1,previewToken:'preview-token'},expect.anything()));
@@ -89,8 +89,7 @@ it('shows linked listing names in the property list and keeps both listings visi
   const setup = within(screen.getByRole('group',{name:'North House'}));
   const picker = setup.getByLabelText('Listing for North House');
   expect(picker).toHaveValue('one');
-  expect(within(picker).getByRole('option',{name:'North listing · Matched to North House'})).toBeDisabled();
-  expect(within(picker).getByRole('option',{name:'South listing · Matched to South House'})).toBeDisabled();
-  expect(setup.getByText('All listings with Sync Prices on are already matched.')).toBeVisible();
+  expect(within(picker).getByRole('option',{name:'North listing · Matched here'})).toBeDisabled();
+  expect(within(picker).getByRole('option',{name:'South listing · Also used by South House'})).toBeEnabled();
   expect(setup.getByRole('button',{name:'Add match'})).toBeDisabled();
 });
