@@ -43,7 +43,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
     };
   }, [open]);
 
-  useCommandPaletteShortcut(() => setSearchOpen(true));
+  useCommandPaletteShortcut(() => setSearchOpen(value => !value));
 
   const activeProperty = isPortfolioMode
     ? null

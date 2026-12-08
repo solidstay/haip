@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Building2, CalendarDays, DoorOpen, Plus, Search, Settings, Tag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -12,7 +11,8 @@ export default function Properties() {
   const { t } = useTranslation();
   const { hasRole, hasPermission } = useAuth();
   const { propertyId, properties, propertiesLoading, propertiesError } = useProperty();
-  const [search, setSearch] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get('q') ?? '';
   const matches = properties.filter(property => `${property.name} ${property.code}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
 
   return (
@@ -45,7 +45,11 @@ export default function Properties() {
               <label htmlFor="hub-search" className="mb-2 block text-sm font-medium text-telivity-navy">{t('propertyScope.search')}</label>
               <div className="relative">
                 <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-telivity-slate" aria-hidden="true" />
-                <input id="hub-search" type="search" value={search} onChange={event => setSearch(event.target.value)} className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-3 text-base text-telivity-navy focus:border-telivity-teal focus:outline-none focus:ring-2 focus:ring-telivity-teal/30" />
+                <input id="hub-search" type="search" value={search} onChange={event => {
+                  const next = new URLSearchParams(searchParams);
+                  if (event.target.value) next.set('q', event.target.value); else next.delete('q');
+                  setSearchParams(next, { replace: true });
+                }} className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-3 text-base text-telivity-navy focus:border-telivity-teal focus:outline-none focus:ring-2 focus:ring-telivity-teal/30" />
               </div>
             </div>
           )}

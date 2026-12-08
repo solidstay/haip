@@ -1802,7 +1802,12 @@
     "close": "Close search",
     "minimumCharacters": "Type at least 2 characters to search",
     "noResults": "No results",
-    "placeholder": "Search guests, reservations, folios…",
+    "placeholder": "Search properties, settings, bookings…",
+    "property": "Property",
+    "page": "Page",
+    "loadFailed": "Some search results could not be loaded.",
+    "resultCount_one": "{{count}} result",
+    "resultCount_other": "{{count}} results",
     "searching": "Searching…",
     "title": "Search"
   },
