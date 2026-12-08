@@ -35,6 +35,18 @@ describe('external dated rate calendar', () => {
       expect(() => compareCalendar({ ...plan, ...change }, [], dto)).toThrow(/matching/);
     }
   });
+  it('imports only nights within the rate plan dates and rejects a disjoint window', () => {
+    const ranged = { ...plan, validFrom: '2026-03-02', validTo: '2026-03-02' };
+    expect(compareCalendar(ranged, [{ ...rows[0]!, importSource: null }], dto)).toMatchObject({
+      from: '2026-03-02', to: '2026-03-02', clipped: true, write: [dto.nights[1]], remove: [],
+    });
+    expect(() => compareCalendar({ ...plan, validTo: '2026-02-28' }, [], dto)).toThrow(/outside the rate plan dates/);
+  });
+  it('keeps already published future prices outside a newly shortened plan', () => {
+    expect(compareCalendar({ ...imported, validTo: '2026-03-01' }, rows, dto)).toMatchObject({
+      from: '2026-03-01', to: '2026-03-01', clipped: true, write: [], remove: [],
+    });
+  });
 });
 
 describe('changing imported calendar source', () => {

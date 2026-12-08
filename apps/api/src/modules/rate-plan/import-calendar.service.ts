@@ -8,16 +8,21 @@ type StoredNight = typeof rateRestrictions.$inferSelect;
 type Plan = typeof ratePlans.$inferSelect;
 
 export function compareCalendar(plan: Plan, rows: StoredNight[], dto: ImportCalendarDto, expectedSource?: string) {
-  const from = dto.nights[0]!.date;
-  const to = dto.nights[dto.nights.length - 1]!.date;
-  if (dto.nights.some((n, i) => Date.parse(n.date) !== Date.parse(from) + i * 86400000)) {
+  const requestedFrom = dto.nights[0]!.date;
+  const requestedTo = dto.nights[dto.nights.length - 1]!.date;
+  if (dto.nights.some((n, i) => Date.parse(n.date) !== Date.parse(requestedFrom) + i * 86400000)) {
     throw new BadRequestException('Calendar must cover consecutive nights in order');
   }
   if (!plan.isActive || plan.roomTypeId !== dto.roomTypeId || plan.currencyCode !== dto.currency ||
       plan.type !== 'bar' || !plan.channelCodes?.length || plan.channelCodes.some(c => c !== 'booking_engine') || plan.losAdjustments?.length || plan.occupancyBands?.length ||
-      plan.guestCountAdjustments?.length || (plan.validFrom && from < plan.validFrom) || (plan.validTo && to > plan.validTo)) {
+      plan.guestCountAdjustments?.length) {
     throw new ConflictException('Calendar requires a matching active base rate plan without adjustments');
   }
+  const from = plan.validFrom && plan.validFrom > requestedFrom ? plan.validFrom : requestedFrom;
+  const to = plan.validTo && plan.validTo < requestedTo ? plan.validTo : requestedTo;
+  if (from > to) throw new ConflictException('The price calendar falls outside the rate plan dates');
+  const clipped = from !== requestedFrom || to !== requestedTo;
+  const nights = dto.nights.filter(night => night.date >= from && night.date <= to);
   if (expectedSource && (expectedSource === dto.source ||
       (plan.importSource !== expectedSource && plan.importSource !== dto.source))) {
     throw new ConflictException('The previous calendar source changed');
@@ -32,13 +37,13 @@ export function compareCalendar(plan: Plan, rows: StoredNight[], dto: ImportCale
   if (rows.some(r => r.importSource !== ownedSource && r.startDate <= to && r.endDate >= from)) {
     throw new ConflictException('Existing staff restrictions overlap the calendar');
   }
-  if (owned.length && (!owned.some(r => r.startDate <= from) || !owned.every(r => r.endDate <= to))) {
+  if (owned.length && (!owned.some(r => r.startDate <= from) || !owned.every(r => r.endDate <= requestedTo))) {
     throw new ConflictException('The calendar window cannot move backwards or truncate future rates');
   }
-  if (replacing) return { from, to, write: dto.nights, remove: owned };
+  if (replacing) return { from, to, clipped, write: nights, remove: owned };
   const byDate = new Map(owned.map(r => [r.startDate, r]));
-  const remove = owned.filter(r => r.startDate < from || r.startDate > to);
-  const write = dto.nights.filter(n => {
+  const remove = owned.filter(r => r.startDate < from);
+  const write = nights.filter(n => {
     const row = byDate.get(n.date);
     if (!row) return true;
     if (row.endDate === n.date && Number(row.rateOverride) === n.price && row.minLos === n.minStay &&
@@ -50,7 +55,7 @@ export function compareCalendar(plan: Plan, rows: StoredNight[], dto: ImportCale
     remove.push(row);
     return true;
   });
-  return { from, to, write, remove };
+  return { from, to, clipped, write, remove };
 }
 
 @Injectable()
@@ -64,8 +69,8 @@ export class ImportCalendarService {
       if (!plan) throw new NotFoundException('Rate plan not found');
       const scope = and(eq(rateRestrictions.propertyId, propertyId), eq(rateRestrictions.ratePlanId, ratePlanId));
       const rows = await tx.select().from(rateRestrictions).where(scope).for('update');
-      const { write, remove, from, to } = compareCalendar(plan, rows, dto, expectedSource);
-      const summary = { from, to, written: write.length, removed: remove.length };
+      const { write, remove, from, to, clipped } = compareCalendar(plan, rows, dto, expectedSource);
+      const summary = { from, to, clipped, written: write.length, removed: remove.length };
       if (dto.preview) return { ...summary, changedDates: write, removedDates: remove.map(r => r.startDate) };
       const status = {
         providerUrl: dto.providerUrl ?? plan.importStatus?.providerUrl,
