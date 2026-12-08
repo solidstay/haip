@@ -8,12 +8,13 @@ import { useProperty } from '../context/PropertyContext';
 const base = '/v1/admin/pricing-connection';
 const quiet = { skipErrorToast: true };
 const section = 'rounded-xl border border-gray-200 bg-white p-4 sm:p-5';
-const field = 'min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-telivity-navy';
-const secondary = 'min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50';
-const primary = 'min-h-10 rounded-lg bg-telivity-teal px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
+const field = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-telivity-navy';
+const secondary = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50';
+const primary = 'min-h-11 rounded-lg bg-telivity-teal px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const time = (ms: number) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(ms);
 const day = (date: string) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'));
 const frequency = (n: number) => n === 60 ? 'Every hour' : n === 1440 ? 'Daily' : 'Every ' + n / 60 + ' hours';
+const propertyCount = (count: number) => count + (count === 1 ? ' property' : ' properties');
 const unpack = (response: { data: any }) => response.data?.data ?? response.data;
 
 interface Mapping { propertyId: string; roomTypeId: string; ratePlanId: string; id: string; pms: string }
@@ -89,12 +90,12 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
           setOutcomes(preview?.results.filter(item => item.error) ?? []);
         }
         else setOutcomes(result.results?.filter((item: Outcome) => item.error) ?? []);
-        const count = result.results?.filter((item: Outcome) => !item.error).length;
+        const count = result.results?.filter((item: Outcome) => !item.error).length ?? 0;
         const messages: Record<string, string> = {
           connect: 'Account saved.', discover: 'Listings refreshed.', 'default-schedule': 'Default frequency saved.',
-          check: `Price check requested for ${count} properties.`, enable: 'Sync enabled for the previewed matches.',
-          schedule: `Frequency saved for ${count} properties.`, pause: `Paused sync for ${count} properties. Current rates are retained.`,
-          resume: `Resumed sync for ${count} properties.`,
+          check: `Price check requested for ${propertyCount(count)}.`, enable: 'Sync enabled for the previewed matches.',
+          schedule: `Frequency saved for ${propertyCount(count)}.`, pause: `Paused sync for ${propertyCount(count)}. Current rates are retained.`,
+          resume: `Resumed sync for ${propertyCount(count)}.`,
         };
         setMessage(messages[action]);
       }
@@ -130,7 +131,7 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
       {outcomes.map(p => <li key={p.propertyId}>{named(p.propertyId)} · {p.error}</li>)}
     </ul>}
 
-    <section className={section}>
+    {portfolio && <section className={section}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">Pricing accounts</h2>
         <button className={secondary} disabled={!!pending} onClick={() => setAccountForm({name:'',key:''})}>Add account</button>
@@ -138,7 +139,7 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
       {state.accounts.length === 0 && <p className="mt-2 text-sm text-telivity-slate">Connect a {state.provider} account to choose its listings.</p>}
       <ul className="divide-y divide-gray-200">
         {state.accounts.map(a => <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-          <div><p className="font-medium">{a.name}</p><p className="text-telivity-slate">{a.listings.length} listings · {state.properties.filter(p => p.accountId === a.id).length} properties</p></div>
+          <div><p className="font-medium">{a.name}</p><p className="text-telivity-slate">{a.listings.length} {a.listings.length === 1 ? 'listing' : 'listings'} · {propertyCount(state.properties.filter(p => p.accountId === a.id).length)}</p></div>
           <div className="flex flex-wrap gap-2">
             <button className={secondary} aria-label={'Refresh listings for ' + a.name} disabled={!!pending} onClick={() => act('discover', { accountId: a.id })}>Refresh listings</button>
             <button className={secondary} aria-label={'Edit ' + a.name} disabled={!!pending} onClick={() => setAccountForm({id:a.id,name:a.name,key:''})}>Edit</button>
@@ -151,18 +152,19 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
         <button className={primary} disabled={!!pending}>{accountForm.id ? 'Save account' : 'Connect account'}</button>
         <button className={secondary} type="button" disabled={!!pending} onClick={() => setAccountForm(null)}>Cancel</button>
       </form>}
-    </section>
+    </section>}
 
     <section className={section}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="font-semibold">Property sync</h2><p className="mt-1 text-sm text-telivity-slate">Select the properties you want to manage together.</p></div>
+        <div><h2 className="font-semibold">Property sync</h2>{portfolio && <p className="mt-1 text-sm text-telivity-slate">Select the properties you want to manage together.</p>}</div>
         {portfolio && <label className="grid gap-1 text-sm">Default check frequency<select className={field} value={state.defaultIntervalMinutes} disabled={!!pending} onChange={e => act('default-schedule', {intervalMinutes:Number(e.target.value)})}>
           {state.intervals.map(n => <option key={n} value={n}>{frequency(n)}</option>)}
         </select></label>}
       </div>
+      {!portfolio && state.accounts.length === 0 && <p className="mt-3 text-sm text-telivity-slate">Choose All Properties to connect a pricing account.</p>}
       {visible.length === 0 ? <p className="mt-4 text-sm">Pricing sync is unavailable for this property. Choose All Properties to see eligible properties.</p> : <>
         <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-gray-200 py-2">
-          <label className="inline-flex min-h-10 items-center gap-2 px-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-telivity-teal" checked={selected.length === visible.length}
+          <label className="inline-flex min-h-10 items-center gap-2 px-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-telivity-teal" checked={selected.length === visible.length} disabled={!!pending}
             ref={input => { if (input) input.indeterminate = hasSelection && selected.length < visible.length; }}
             onChange={event => changeSelection(event.target.checked ? visible.map(p => p.propertyId) : [])} />Select all</label>
           <span className="mr-auto text-sm text-telivity-slate">{selected.length} selected</span>
@@ -178,7 +180,7 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
           {visible.map(p => <li key={p.propertyId} className="grid gap-2 py-3 text-sm sm:grid-cols-[minmax(12rem,1fr)_minmax(8rem,0.65fr)_minmax(10rem,1fr)]">
             <div>
               <label className="flex items-start gap-2 font-medium">
-                <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-telivity-teal" checked={selectedIds.includes(p.propertyId)}
+                <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-telivity-teal" checked={selectedIds.includes(p.propertyId)} disabled={!!pending}
                   onChange={event => changeSelection(event.target.checked ? [...selectedIds,p.propertyId] : selectedIds.filter(id => id !== p.propertyId))} />
                 {named(p.propertyId)}
               </label>
@@ -242,7 +244,7 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
             </div>)}
           </div>;
         })}
-        {currentPreview.previewToken && <button className={primary+' mt-3'} disabled={!!pending} onClick={() => act('enable', {previewToken:currentPreview.previewToken})}>Enable sync for {readyCount} {readyCount === 1 ? 'property' : 'properties'}</button>}
+        {currentPreview.previewToken && <button className={primary+' mt-3'} disabled={!!pending} onClick={() => act('enable', {previewToken:currentPreview.previewToken})}>Enable sync for {propertyCount(readyCount)}</button>}
       </section>}
     </section>}
   </section>;
