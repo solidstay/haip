@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { eq, and, gte, lte } from 'drizzle-orm';
 import Decimal from 'decimal.js';
 import { properties, roomTypes, ratePlans, rateRestrictions } from '@telivityhaip/database';
+import { importedCoverage } from '../rate-plan/imported-coverage';
 import { DRIZZLE } from '../../database/database.module';
 import { AvailabilityService } from '../reservation/availability.service';
 import { PolicyService } from '../policy/policy.service';
@@ -279,6 +280,11 @@ export class ConnectSearchService {
     checkOut: string,
     taxRate: number,
   ) {
+    if (plan.importSource) {
+      const coverage = importedCoverage(plan.importStatus);
+      const lastNight = new Date(Date.parse(checkOut) - 86_400_000).toISOString().slice(0, 10);
+      if (!coverage || checkIn < coverage.from || lastNight > coverage.through) return null;
+    }
     const baseAmount = new Decimal(plan.baseAmount).toNumber();
 
     // Get restrictions for the date range

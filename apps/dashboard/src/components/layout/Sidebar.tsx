@@ -1,7 +1,6 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Settings, ShieldCheck, Users, X } from 'lucide-react';
+import { Settings, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../context/AuthContext';
 import { useProperty } from '../../context/PropertyContext';
 import { useDashboardNavigation, withPropertyScope } from '../../lib/dashboard-navigation';
 
@@ -11,13 +10,11 @@ interface SidebarProps {
 }
 
 export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
-  const { hasRole, hasPermission } = useAuth();
   const { t } = useTranslation();
   const { propertyId, isPortfolioMode, properties } = useProperty();
   const { pathname } = useLocation();
   const scopedTo = (to: string) => withPropertyScope(to, propertyId);
-  const settingsActive = pathname === '/settings' || pathname.startsWith('/settings/');
-  const rolesVisible = hasRole('admin') || hasPermission('admin.roles.manage');
+  const settingsActive = pathname === '/settings' || pathname.startsWith('/settings/') || pathname.startsWith('/admin/');
 
   const activeProperty = isPortfolioMode
     ? null
@@ -103,17 +100,10 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
             </div>
           ))}
           <div className="mt-1 border-t border-white/10 pt-2">
-            <Link to={scopedTo('/settings')} onClick={onClose} aria-current={pathname === '/settings' ? 'page' : undefined}
+            <Link to={scopedTo('/settings')} onClick={onClose} aria-current={pathname === '/settings' ? 'page' : settingsActive ? 'location' : undefined}
               className={`flex min-h-[44px] items-center gap-3 px-6 py-2.5 text-sm font-medium transition-colors ${settingsActive ? 'bg-telivity-teal/15 text-telivity-teal border-r-3 border-telivity-teal' : 'text-white/70 hover:text-white hover:bg-white/5'}`}>
               <Settings size={18} aria-hidden="true" />{t('nav.settings')}
             </Link>
-            {hasRole('admin') && <Link to="/admin/staff" onClick={onClose} className="flex min-h-[40px] items-center gap-2 px-6 pl-12 py-2 text-sm text-white/70 hover:bg-white/5 hover:text-white">
-              <Users size={15} aria-hidden="true" />{t('settings.staffAccess')}
-            </Link>}
-            {rolesVisible && <Link to={scopedTo('/settings/roles')} onClick={onClose} aria-current={pathname === '/settings/roles' ? 'page' : undefined}
-              className={`flex min-h-[40px] items-center gap-2 px-6 pl-12 py-2 text-sm ${pathname === '/settings/roles' ? 'font-semibold text-telivity-teal' : 'text-white/70 hover:bg-white/5 hover:text-white'}`}>
-              <ShieldCheck size={15} aria-hidden="true" />{t('settings.tabs.roles')}
-            </Link>}
           </div>
         </nav>
 

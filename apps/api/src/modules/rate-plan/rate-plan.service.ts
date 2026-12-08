@@ -4,9 +4,11 @@ import {
   Optional,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
-import { eq, and, lte, gte, sql } from 'drizzle-orm';
+import { eq, and, lte, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import { ratePlans, rateRestrictions, roomTypes, cancellationPolicies, groupProfiles, properties, rooms, reservations } from '@telivityhaip/database';
+import { importedCoverage } from './imported-coverage';
 import { DRIZZLE } from '../../database/database.module';
 import { WebhookService } from '../webhook/webhook.service';
 import { CreateRatePlanDto } from './dto/create-rate-plan.dto';
@@ -91,6 +93,13 @@ export class RatePlanService {
       (plan.validTo && lastConsumedNight > plan.validTo)
     ) {
       throw new BadRequestException('Rate plan is not valid for the complete stay');
+    }
+
+    if (plan.importSource) {
+      const coverage = importedCoverage(plan.importStatus);
+      if (!coverage || checkIn < coverage.from || lastConsumedNight > coverage.through) {
+        throw new BadRequestException('Nightly prices are not available for the complete stay');
+      }
     }
 
     // Restrictions overlapping the stay (scoped by property — multi-tenancy).
@@ -305,6 +314,12 @@ export class RatePlanService {
     const ratePlan = await this.findById(id, propertyId, db, lockForUpdate);
 
     const stayDate = context?.stayDate ?? context?.checkIn;
+    if (ratePlan.importSource && stayDate) {
+      const coverage = importedCoverage(ratePlan.importStatus);
+      if (!coverage || stayDate < coverage.from || stayDate > coverage.through) {
+        throw new BadRequestException('Nightly prices are not available for this date');
+      }
+    }
     let baseRate: number;
     if (ratePlan.type !== 'derived' || !ratePlan.parentRatePlanId) {
       baseRate = Number(ratePlan.baseAmount);
@@ -372,6 +387,35 @@ export class RatePlanService {
     };
   }
 
+  async nightlyCalendar(id: string, propertyId: string, from: string, to: string) {
+    const validDay = (day: string) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+    const count = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+    if (!validDay(from) || !validDay(to) || count < 1 || count > 31) {
+      throw new BadRequestException('Select a period of 1 to 31 nights');
+    }
+    const plan = await this.findById(id, propertyId);
+    const rows = await this.db.select().from(rateRestrictions).where(and(
+      eq(rateRestrictions.propertyId, propertyId), eq(rateRestrictions.ratePlanId, id),
+      lte(rateRestrictions.startDate, to), gte(rateRestrictions.endDate, from),
+    ));
+    const simple = plan.type !== 'derived' && !plan.occupancyBands?.length && !plan.losAdjustments?.length && !plan.guestCountAdjustments?.length;
+    const days = [];
+    const coverage = importedCoverage(plan.importStatus);
+    for (let i = 0; i < count; i++) {
+      const date = this.addDaysIso(from, i);
+      const rules = rows.filter((r: typeof rateRestrictions.$inferSelect) => r.startDate <= date && date <= r.endDate);
+      const hasPrice = !plan.importSource || (coverage && date >= coverage.from && date <= coverage.through);
+      const price = !hasPrice ? null : simple ? this.pickDatedAmount(rules, Number(plan.baseAmount))
+        : (await this.calculateDerivedRate(id, propertyId, { stayDate: date, nights: 1, guests: 1 })).effectiveRate;
+      days.push({ date, price, rules: rules.map((r: typeof rateRestrictions.$inferSelect) => ({
+        minLos: r.minLos, maxLos: r.maxLos, isClosed: r.isClosed,
+        closedToArrival: r.closedToArrival, closedToDeparture: r.closedToDeparture, imported: !!r.importSource,
+      })) });
+    }
+    return { currency: plan.currencyCode, days };
+  }
+
   /** Absolute dated prices also govern direct quotes, not only channel ARI. */
   private async datedBaseAmount(
     ratePlanId: string, propertyId: string, fallback: number,
@@ -384,6 +428,10 @@ export class RatePlanService {
       lte(rateRestrictions.startDate, stayDate),
       gte(rateRestrictions.endDate, stayDate),
     ));
+    return this.pickDatedAmount(rows, fallback);
+  }
+
+  private pickDatedAmount(rows: { rateOverride: string | null }[], fallback: number): number {
     const amounts = [...new Set<number>(rows
       .filter((r: any) => r.rateOverride != null)
       .map((r: any) => Number(r.rateOverride)))];
@@ -440,16 +488,26 @@ export class RatePlanService {
 
   // --- Rate Restrictions ---
 
+  private async assertEditableWindow(tx: any, propertyId: string, ratePlanId: string, start: string, end: string) {
+    if (start > end) throw new BadRequestException('End date precedes start date');
+    const [overlap] = await tx.select({ id: rateRestrictions.id }).from(rateRestrictions).where(and(
+      eq(rateRestrictions.propertyId, propertyId), eq(rateRestrictions.ratePlanId, ratePlanId),
+      isNotNull(rateRestrictions.importSource), lte(rateRestrictions.startDate, end), gte(rateRestrictions.endDate, start),
+    )).limit(1);
+    if (overlap) throw new ConflictException('An imported calendar manages these dates');
+  }
+
   async createRestriction(
     ratePlanId: string,
     propertyId: string,
     dto: CreateRateRestrictionDto,
   ) {
-    await this.findById(ratePlanId, propertyId); // Verify rate plan exists + tenant scope
-    const [restriction] = await this.db
-      .insert(rateRestrictions)
-      .values({ ...dto, ratePlanId, propertyId })
-      .returning();
+    const restriction = await this.db.transaction(async (tx: any) => {
+      const plan = await this.findById(ratePlanId, propertyId, tx, true);
+      if (plan.importSource) await this.assertEditableWindow(tx, propertyId, ratePlanId, dto.startDate, dto.endDate);
+      const [created] = await tx.insert(rateRestrictions).values({ ...dto, ratePlanId, propertyId }).returning();
+      return created;
+    });
     await this.webhookService?.emit(
       'rate_restriction.created',
       'rate_restriction',
@@ -481,20 +539,18 @@ export class RatePlanService {
     id: string,
     propertyId: string,
     dto: UpdateRateRestrictionDto,
+    ratePlanId: string,
   ) {
-    const [restriction] = await this.db
-      .update(rateRestrictions)
-      .set({ ...dto, updatedAt: new Date() })
-      .where(
-        and(
-          eq(rateRestrictions.id, id),
-          eq(rateRestrictions.propertyId, propertyId),
-        ),
-      )
-      .returning();
-    if (!restriction) {
-      throw new NotFoundException(`Rate restriction ${id} not found`);
-    }
+    const restriction = await this.db.transaction(async (tx: any) => {
+      const plan = await this.findById(ratePlanId, propertyId, tx, true);
+      const scope = and(eq(rateRestrictions.id, id), eq(rateRestrictions.propertyId, propertyId), eq(rateRestrictions.ratePlanId, ratePlanId));
+      const [current] = await tx.select().from(rateRestrictions).where(scope).for('update');
+      if (!current) throw new NotFoundException(`Rate restriction ${id} not found`);
+      if (current.importSource) throw new ConflictException('This restriction is managed by an imported calendar');
+      if (plan.importSource) await this.assertEditableWindow(tx, propertyId, ratePlanId, dto.startDate ?? current.startDate, dto.endDate ?? current.endDate);
+      const [updated] = await tx.update(rateRestrictions).set({ ...dto, updatedAt: new Date() }).where(scope).returning();
+      return updated;
+    });
     await this.webhookService?.emit(
       'rate_restriction.updated',
       'rate_restriction',
@@ -509,12 +565,14 @@ export class RatePlanService {
     return restriction;
   }
 
-  async deleteRestriction(id: string, propertyId: string) {
+  async deleteRestriction(id: string, propertyId: string, ratePlanId: string) {
     const [restriction] = await this.db
       .delete(rateRestrictions)
       .where(
         and(
           eq(rateRestrictions.id, id),
+          eq(rateRestrictions.ratePlanId, ratePlanId),
+          isNull(rateRestrictions.importSource),
           eq(rateRestrictions.propertyId, propertyId),
         ),
       )

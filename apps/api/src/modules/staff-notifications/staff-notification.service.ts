@@ -6,6 +6,7 @@ import { WebhookService } from '../webhook/webhook.service';
 import { EventsGateway } from '../events/events.gateway';
 
 export interface CreateStaffNotificationInput {
+  id?: string;
   propertyId: string;
   userId?: string | null;
   type: string;
@@ -26,9 +27,10 @@ export class StaffNotificationService {
   ) {}
 
   async create(input: CreateStaffNotificationInput) {
-    const [row] = await this.db
+    const insert = this.db
       .insert(staffNotifications)
       .values({
+        ...(input.id ? { id: input.id } : {}),
         propertyId: input.propertyId,
         userId: input.userId ?? null,
         type: input.type,
@@ -38,8 +40,9 @@ export class StaffNotificationService {
         sourceEvent: input.sourceEvent ?? null,
         sourceEntityType: input.sourceEntityType ?? null,
         sourceEntityId: input.sourceEntityId ?? null,
-      })
-      .returning();
+      });
+    const [row] = await (input.id ? insert.onConflictDoNothing() : insert).returning();
+    if (!row) return null;
 
     await this.webhookService.emit(
       'staff.notification_created',

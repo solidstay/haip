@@ -1,3 +1,4 @@
+import { importedCoverage } from '../rate-plan/imported-coverage';
 import {
   Injectable,
   Inject,
@@ -208,12 +209,22 @@ export class BookingEngineConfigService {
     const planIds = sanitizeStringArray(cfg.sellableRatePlanIds);
     const typeIds = sanitizeStringArray(cfg.sellableRoomTypeIds);
     if (!cfg.isEnabled || !planIds.length || !typeIds.length) return [];
-    return this.db.select({ ratePlanId: ratePlans.id, roomTypeId: ratePlans.roomTypeId, from: ratePlans.validFrom, through: ratePlans.validTo })
+    const rows: {ratePlanId: string; roomTypeId: string; from: string | null; through: string | null; importSource?: string | null; importStatus?: typeof ratePlans.$inferSelect.importStatus}[] =
+      await this.db.select({ ratePlanId: ratePlans.id, roomTypeId: ratePlans.roomTypeId,
+        from: ratePlans.validFrom, through: ratePlans.validTo, importSource: ratePlans.importSource, importStatus: ratePlans.importStatus })
       .from(ratePlans).innerJoin(roomTypes, and(eq(roomTypes.id, ratePlans.roomTypeId), eq(roomTypes.propertyId, propertyId)))
       .where(and(eq(roomTypes.showOnWebsite, true), eq(roomTypes.isActive, true),
         eq(ratePlans.propertyId, propertyId), eq(ratePlans.isActive, true),
         inArray(ratePlans.id, planIds), inArray(ratePlans.roomTypeId, typeIds),
       ));
+    return rows.flatMap(({ importSource, importStatus, ...rate }) => {
+      if (!importSource) return [rate];
+      const priced = importedCoverage(importStatus);
+      if (!priced) return [];
+      const from = rate.from && rate.from > priced.from ? rate.from : priced.from;
+      const through = rate.through && rate.through < priced.through ? rate.through : priced.through;
+      return from <= through ? [{ ...rate, from, through }] : [];
+    });
   }
 
   async getAdminConfig(propertyId: string) {

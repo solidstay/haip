@@ -33,7 +33,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const { propertyId, isPortfolioMode, properties, propertiesLoading, propertiesError } = useProperty();
   const { hasPermission } = useAuth();
   const nav = useDashboardNavigation();
-  const { general, perProperty } = useSettingsNavigation();
+  const { general, perProperty } = useSettingsNavigation(open);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);

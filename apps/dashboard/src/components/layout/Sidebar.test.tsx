@@ -59,8 +59,6 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Reservations' })).toHaveAttribute('href', '/reservations?propertyId=property-a');
     expect(screen.getByRole('link', { name: 'Calendar sync' })).toHaveAttribute('href', '/calendar-sync?propertyId=property-a');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=property-a');
-    expect(screen.getByRole('link', { name: 'Roles' })).toHaveAttribute('href', '/settings/roles?propertyId=property-a');
-    expect(screen.getByRole('link', { name: 'Staff access' })).toHaveAttribute('href', '/admin/staff');
   });
 
   it('marks Calendar sync current independently from Channels', () => {
@@ -76,14 +74,15 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: 'Calendar sync' })).not.toBeInTheDocument();
   });
 
-  it('keeps Settings and Roles visible without a disclosure', () => {
+  it('uses Settings as the single sidebar entry for team administration', () => {
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Roles' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Roles' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Staff access' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
-  it('shows Settings without property permission and gates Roles by its actual permission', () => {
+  it('keeps Settings visible to staff without property administration permissions', () => {
     auth.permissions.delete('settings.manage');
     auth.permissions.delete('admin.roles.manage');
     auth.isAdmin = false;
@@ -93,10 +92,10 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: 'Staff access' })).not.toBeInTheDocument();
   });
 
-  it('marks Roles current on its route', () => {
-    window.history.replaceState({}, '', '/settings/roles');
+  it.each(['/settings/roles', '/admin/staff', '/admin/features'])('marks Settings as the current section for %s', path => {
+    window.history.replaceState({}, '', path);
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
-    expect(screen.getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'location');
   });
 
   it('keeps an explicit portfolio choice in navigation links', () => {
@@ -104,7 +103,6 @@ describe('Sidebar', () => {
     renderWithProviders(<Sidebar mobileOpen={false} onClose={() => {}} />);
     expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports?propertyId=portfolio');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=portfolio');
-    expect(screen.getByRole('link', { name: 'Roles' })).toHaveAttribute('href', '/settings/roles?propertyId=portfolio');
   });
 
   it('renders all navigation items', () => {

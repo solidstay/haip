@@ -1,3 +1,4 @@
+import PricingConnection from './PricingConnection';
 import { Link, useLocation, useSearchParams, Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Settings as SettingsIcon } from 'lucide-react';
@@ -17,11 +18,19 @@ export default function Settings() {
   const { t } = useTranslation();
   const { propertyId, properties, propertiesLoading, propertiesError } = useProperty();
   const { hasRole } = useAuth();
-  const { general, perProperty, canManageRoles, canManageUsers, canManageProperty, scoped } = useSettingsNavigation();
+  const { general, perProperty, canManageRoles, canManageUsers, canManageProperty, pricing, scoped } = useSettingsNavigation();
   const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const pathSection = pathname.split('/')[2];
   const legacySection = searchParams.get('tab');
+  if (pathSection === 'integrations') {
+    if (pricing.isPending && hasRole('admin')) return <p role="status">Loading integrations…</p>;
+    if (!pricing.data?.available) return <p role="alert">Pricing settings are unavailable for this account.</p>;
+    if (pathname === '/settings/integrations/pricing') return <PricingConnection />;
+    return <section><h1 className="mb-5 text-2xl font-semibold text-telivity-navy">Integrations</h1>
+      <SettingsGroup title="Pricing" items={[{title: pricing.data.provider || 'Pricing account', description: 'Manage listing matches and automatic price checks.', to: scoped('/settings/integrations/pricing'), pricingProvider: pricing.data.provider}]} />
+    </section>;
+  }
   if (!pathSection && legacySection === 'property') return <Navigate to={scoped('/properties')} replace />;
   if (!pathSection && SECTIONS.includes(legacySection as Section)) return <Navigate to={scoped(`/settings/${legacySection}`)} replace />;
   if (!pathSection) {
@@ -54,7 +63,6 @@ export default function Settings() {
         : section === 'users' ? t('settings.usersScope', { property: propertyName })
           : section === 'roles' ? t('settings.rolesScope', { property: propertyName })
             : t('settings.propertyScope', { property: propertyName })}
-      {hasRole('admin') && (section === 'users' || section === 'roles') && <>{' '}<Link to="/admin/staff" className="font-medium text-telivity-teal underline-offset-2 hover:underline">{t('settings.manageStaffAccess')}</Link></>}
     </p>
     {propertiesLoading ? <p role="status" className="text-sm text-telivity-slate">{t('propertyScope.loading')}</p>
       : propertiesError ? <p role="alert" className="text-sm text-telivity-slate">{t('propertyScope.loadFailed')}</p>
@@ -83,12 +91,12 @@ export default function Settings() {
   </section>;
 }
 
-function SettingsGroup({ title, items }: { title: string; items: { title: string; description: string; to: string }[] }) {
+function SettingsGroup({ title, items }: { title: string; items: { title: string; description: string; to: string; pricingProvider?: string }[] }) {
   return <section className="mb-7" aria-label={title}>
     <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-telivity-slate">{title}</h2>
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {items.map(item => <Link key={item.to} to={item.to} className="group flex min-h-[104px] items-start justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 transition-colors hover:border-telivity-teal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-telivity-teal">
-        <span><span className="block text-sm font-semibold text-telivity-navy">{item.title}</span><span className="mt-1 block text-sm leading-5 text-telivity-slate">{item.description}</span></span>
+        <span><span className="block text-sm font-semibold text-telivity-navy" data-pricing-provider={item.pricingProvider}>{item.title}</span><span className="mt-1 block text-sm leading-5 text-telivity-slate">{item.description}</span></span>
         <ArrowUpRight size={17} className="shrink-0 text-telivity-slate group-hover:text-telivity-teal" aria-hidden="true" />
       </Link>)}
     </div>

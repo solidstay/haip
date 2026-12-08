@@ -39,7 +39,7 @@ describe('staff portfolio boundary', () => {
     rendered.rerender(<MemoryRouter initialEntries={['/integrations']}><PropertyScopeBoundary><Page /></PropertyScopeBoundary></MemoryRouter>);
     expect(mocks.mounted).toHaveBeenCalledOnce();
   });
-  it.each(['/', '/reservations', '/booking-requests', '/housekeeping', '/reports', '/reports/occupancy', '/calendar-sync', '/channels', '/channels/ical', '/guests', '/guests/guest-a', '/settings', '/settings/roles'])('keeps the existing portfolio view at %s', path => {
+  it.each(['/', '/rate-plans', '/rate-plans/30000001-0000-4000-a000-000000000001', '/reservations', '/booking-requests', '/housekeeping', '/reports', '/reports/occupancy', '/calendar-sync', '/channels', '/channels/ical', '/guests', '/guests/guest-a', '/settings', '/settings/roles'])('keeps the existing portfolio view at %s', path => {
     view(path); expect(screen.getByText('Operational page')).toBeInTheDocument();
     expect(supportsPortfolio(path)).toBe(true);
   });

@@ -45,6 +45,14 @@ describe('RatePlanService.assertSellable', () => {
     await expect(svcWith([]).assertSellable(PROPERTY, RATE_PLAN, CHECK_IN, CHECK_OUT)).resolves.toBeUndefined();
   });
 
+  it('permits checkout after the last imported night and rejects any later consumed night', async () => {
+    const svc = svcWithPlan({...DEFAULT_PLAN, importSource:'feed', importStatus:{from:CHECK_IN,through:LAST_NIGHT}});
+    await expect(svc.assertSellable(PROPERTY, RATE_PLAN, CHECK_IN, CHECK_OUT)).resolves.toBeUndefined();
+    await expect(svc.assertSellable(PROPERTY, RATE_PLAN, CHECK_IN, '2026-07-13')).rejects.toThrow(/nightly prices/i);
+    await expect(svcWithPlan({...DEFAULT_PLAN, importSource:'feed'}).assertSellable(PROPERTY, RATE_PLAN, CHECK_IN, CHECK_OUT))
+      .rejects.toThrow(/nightly prices/i);
+  });
+
   it('rejects check-out not after check-in', async () => {
     await expect(svcWith([]).assertSellable(PROPERTY, RATE_PLAN, CHECK_IN, CHECK_IN)).rejects.toThrow(
       /Check-out must be after check-in/,

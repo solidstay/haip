@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Delete,
   Param,
   Body,
@@ -19,10 +20,15 @@ import { UpdateRateRestrictionDto } from './dto/update-rate-restriction.dto';
 import { EffectiveRateQueryDto } from './dto/effective-rate-query.dto';
 import { resolvePropertyId } from '../../common/property-id';
 
+import { CurrentUser } from '../auth/current-user.decorator';
+import { ImportCalendarService } from './import-calendar.service';
+import { StaffNotificationService } from '../staff-notifications/staff-notification.service';
+import { ImportCalendarDto, ImportedCalendarAlertDto, ReplaceImportedCalendarDto } from './dto/import-calendar.dto';
+
 @ApiTags('rate-plans')
 @Controller('rate-plans')
 export class RatePlanController {
-  constructor(private readonly ratePlanService: RatePlanService) {}
+  constructor(private readonly ratePlanService: RatePlanService, private readonly calendars: ImportCalendarService, private readonly staffNotifications: StaffNotificationService) {}
 
   @Get()
   @RequirePermissions('rateplans.read')
@@ -67,6 +73,14 @@ export class RatePlanController {
     return this.ratePlanService.findById(id, propertyId);
   }
 
+  @Get(':id/nightly-calendar')
+  @RequirePermissions('rateplans.read')
+  @ApiOperation({ summary: 'Nightly room prices and stay rules for up to 31 days' })
+  nightlyCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query('from') from: string, @Query('to') to: string) {
+    return this.ratePlanService.nightlyCalendar(id, propertyId, from, to);
+  }
+
   @Get(':id/effective-rate')
   @RequirePermissions('rateplans.read')
   @ApiOperation({
@@ -98,6 +112,48 @@ export class RatePlanController {
     @Body() dto: UpdateRatePlanDto,
   ) {
     return this.ratePlanService.update(id, propertyId, dto);
+  }
+
+  @Put(':id/import-calendar')
+  @RequirePermissions('rateplans.import')
+  @ApiOperation({ summary: 'Preview or replace the dated restrictions owned by an external source' })
+  importCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: ImportCalendarDto, @CurrentUser('sub') actor: string) {
+    return this.calendars.apply(propertyId, id, dto, actor);
+  }
+
+  @Get(':id/import-calendar-source')
+  @RequirePermissions('rateplans.import.replace')
+  @ApiOperation({ summary: 'Read the source currently attached to a rate plan' })
+  async calendarSource(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string) {
+    const plan = await this.ratePlanService.findById(id, propertyId);
+    return { source: plan.importSource ?? null };
+  }
+
+  @Put(':id/replace-import-calendar')
+  @RequirePermissions('rateplans.import.replace')
+  @ApiOperation({ summary: 'Preview or atomically replace a calendar after checking its expected source' })
+  replaceCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body() dto: ReplaceImportedCalendarDto, @CurrentUser('sub') actor: string) {
+    return this.calendars.apply(propertyId, id, dto, actor, dto.expectedSource);
+  }
+
+  @Post('import-calendar-alert')
+  @RequirePermissions('rateplans.import')
+  @ApiOperation({ summary: 'Raise one staff notification per overdue calendar import incident' })
+  async importAlert(@Query('propertyId', ParseUUIDPipe) propertyId: string, @Body() dto: ImportedCalendarAlertDto) {
+    await this.staffNotifications.create({ id: dto.episodeId, propertyId, type: 'pricing_sync_overdue',
+      severity: 'warning', title: 'Pricing sync is overdue',
+      message: 'Open the pricing integration for this property to check the connection and see the last published dates.' });
+    return { accepted: true };
+  }
+
+  @Delete(':id/import-calendar/:source')
+  @RequirePermissions('rateplans.manage')
+  @ApiOperation({ summary: 'Release the external calendar and restore the underlying rate plan' })
+  releaseCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('source') source: string, @CurrentUser('sub') actor: string) {
+    return this.calendars.release(propertyId, id, source, actor);
   }
 
   // --- Restrictions sub-resource ---
@@ -132,12 +188,12 @@ export class RatePlanController {
   @ApiResponse({ status: 200, description: 'Restriction updated' })
   @ApiResponse({ status: 404, description: 'Restriction not found' })
   updateRestriction(
-    @Param('id', ParseUUIDPipe) _id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('restrictionId', ParseUUIDPipe) restrictionId: string,
     @Query('propertyId', ParseUUIDPipe) propertyId: string,
     @Body() dto: UpdateRateRestrictionDto,
   ) {
-    return this.ratePlanService.updateRestriction(restrictionId, propertyId, dto);
+    return this.ratePlanService.updateRestriction(restrictionId, propertyId, dto, id);
   }
 
   @Delete(':id/restrictions/:restrictionId')
@@ -147,10 +203,10 @@ export class RatePlanController {
   @ApiResponse({ status: 200, description: 'Restriction deleted' })
   @ApiResponse({ status: 404, description: 'Restriction not found' })
   deleteRestriction(
-    @Param('id', ParseUUIDPipe) _id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('restrictionId', ParseUUIDPipe) restrictionId: string,
     @Query('propertyId', ParseUUIDPipe) propertyId: string,
   ) {
-    return this.ratePlanService.deleteRestriction(restrictionId, propertyId);
+    return this.ratePlanService.deleteRestriction(restrictionId, propertyId, id);
   }
 }

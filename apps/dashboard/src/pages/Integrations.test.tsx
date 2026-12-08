@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components/ui/Toast';
 import Integrations from './Integrations';
 
+vi.mock('./PricingConnection', () => ({ usePricingAccess: () => ({data:{available:false}}) }));
 vi.mock('../context/PropertyContext', () => ({ useProperty: () => ({ propertyId: 'prop-1' }) }));
 vi.mock('../lib/api', () => ({ api: { get: vi.fn(), put: vi.fn() } }));
 import { api } from '../lib/api';
