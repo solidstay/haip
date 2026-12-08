@@ -48,6 +48,14 @@ describe('azp allow-list', () => {
     expect((await s.validate(payload(undefined))).sub).toBe('user-1');
   });
 
+  it('marks a configured pricing client as restricted without adding it to the general allow-list', async () => {
+    const pricingClient = 'rate-import-client';
+    const s = strategy({ ...BASE, KEYCLOAK_RATE_IMPORT_AZP: pricingClient });
+    expect((await s.validate(payload(pricingClient))).rateImportOnly).toBe(true);
+    expect((await s.validate(payload('haip-dashboard'))).rateImportOnly).toBeUndefined();
+    await expect(strategy(BASE).validate(payload(pricingClient))).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it('the list does not widen aud: KEYCLOAK_AUDIENCE stays single-valued', async () => {
     // The allow-list applies to azp only. Passport's audience check above this
     // layer still requires the single configured audience, which callers add

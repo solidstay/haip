@@ -17,6 +17,7 @@ export class WsAuthService {
   private readonly issuer: string;
   private readonly expectedAudience: string;
   private readonly allowedAzp: string[];
+  private readonly rateImportAzp?: string;
   private readonly jwks: JwksClient;
 
   constructor(configService: ConfigService, private readonly permissions: PermissionsService) {
@@ -26,12 +27,13 @@ export class WsAuthService {
     this.expectedAudience =
       configService.get<string>('KEYCLOAK_AUDIENCE') ||
       configService.get<string>('KEYCLOAK_CLIENT_ID', 'haip-api');
-    // Same allow-list as JwtStrategy -- the two verifiers must agree on who
-    // may call, or a caller works over HTTP and dies on the socket.
+    // Staff and general service clients share the HTTP allow-list. The pricing
+    // import client only needs the explicitly protected HTTP endpoints.
     this.allowedAzp = (configService.get<string>('KEYCLOAK_ALLOWED_AZP') || this.expectedAudience)
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    this.rateImportAzp = configService.get<string>('KEYCLOAK_RATE_IMPORT_AZP')?.trim() || undefined;
     this.jwks = jwksClient({
       jwksUri: `${this.issuer}/protocol/openid-connect/certs`,
       cache: true,
@@ -79,7 +81,7 @@ export class WsAuthService {
       );
     });
 
-    if (payload.azp && !this.allowedAzp.includes(payload.azp)) {
+    if (payload.azp && (payload.azp === this.rateImportAzp || !this.allowedAzp.includes(payload.azp))) {
       throw new Error('Invalid token audience (azp mismatch)');
     }
 

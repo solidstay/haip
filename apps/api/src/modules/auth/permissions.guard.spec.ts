@@ -38,6 +38,23 @@ describe('PermissionsGuard', () => {
     await expect(guard.canActivate(ctx({ user: { sub: 's' } }))).resolves.toBe(true);
   });
 
+  it('limits the pricing client to its own routes and still checks the property grant', async () => {
+    const request = ctx({ user: { sub: 'pricing-worker', rateImportOnly: true }, query: { propertyId: 'p1' } });
+    for (const required of [undefined, ['reservations.read'], ['rateplans.import', 'rateplans.manage']]) {
+      reflector.getAllAndOverride.mockReturnValue(required);
+      await expect(guard.canActivate(request)).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(permissions.findLocalUser).not.toHaveBeenCalled();
+
+    reflector.getAllAndOverride.mockReturnValue(['rateplans.import']);
+    permissions.findLocalUser.mockResolvedValue({ id: 'local-worker' });
+    permissions.getEffectivePermissions.mockResolvedValue(['rateplans.import.replace']);
+    await expect(guard.canActivate(request)).rejects.toBeInstanceOf(ForbiddenException);
+    permissions.getEffectivePermissions.mockResolvedValue(['rateplans.import']);
+    await expect(guard.canActivate(request)).resolves.toBe(true);
+    expect(permissions.getEffectivePermissions).toHaveBeenLastCalledWith('local-worker', 'p1');
+  });
+
   it('allows when the local user has all required permissions', async () => {
     reflector.getAllAndOverride.mockReturnValue(['admin.users.manage']);
     permissions.findLocalUser.mockResolvedValue({ id: 'u1' });

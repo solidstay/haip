@@ -21,6 +21,7 @@ import type { AuthUser } from './current-user.decorator';
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   private readonly allowedAzp: string[];
+  private readonly rateImportAzp?: string;
 
   constructor(configService: ConfigService, private readonly permissions: PermissionsService) {
     const keycloakUrl = configService.get<string>('KEYCLOAK_URL', 'http://localhost:8080');
@@ -54,6 +55,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    this.rateImportAzp = configService.get<string>('KEYCLOAK_RATE_IMPORT_AZP')?.trim() || undefined;
   }
 
   /**
@@ -63,11 +65,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
    * Returns the user object attached to req.user.
    */
   async validate(payload: any): Promise<AuthUser> {
-    if (payload.azp && !this.allowedAzp.includes(payload.azp)) {
+    const rateImportOnly = !!this.rateImportAzp && payload.azp === this.rateImportAzp;
+    if (payload.azp && !rateImportOnly && !this.allowedAzp.includes(payload.azp)) {
       throw new UnauthorizedException('Invalid token audience (azp mismatch)');
     }
     const managed = await this.permissions.managedIdentity(payload);
-    if (managed) return managed;
+    if (managed) return rateImportOnly ? { ...managed, rateImportOnly: true } : managed;
     await this.permissions.assertActiveIdentity(payload);
     return {
       sub: payload.sub,
@@ -75,6 +78,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       name: payload.name ?? payload.preferred_username ?? '',
       roles: payload.realm_access?.roles ?? [],
       propertyIds: payload.property_ids ?? undefined,
+      ...(rateImportOnly ? { rateImportOnly: true } : {}),
     };
   }
 }

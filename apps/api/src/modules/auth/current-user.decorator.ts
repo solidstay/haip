@@ -24,4 +24,5 @@ export interface AuthUser {
   name: string;
   roles: string[];      // Realm roles from realm_access.roles
   propertyIds?: string[]; // Allowed property IDs (from user attributes)
+  rateImportOnly?: true;
 }

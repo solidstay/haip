@@ -10,6 +10,8 @@ import { PERMISSIONS_KEY } from './permissions.decorator';
 import { PermissionsService } from './permissions.service';
 import type { AuthUser } from './current-user.decorator';
 
+const rateImportPermissions = new Set(['rateplans.import', 'rateplans.import.replace']);
+
 /**
  * Permission-based authorization guard (local authz).
  *
@@ -38,12 +40,15 @@ export class PermissionsGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
+    const request = context.switchToHttp().getRequest();
+    const authUser: AuthUser | undefined = request.user;
+    if (authUser?.rateImportOnly && (!required?.length || !required.every(key => rateImportPermissions.has(key)))) {
+      throw new ForbiddenException('The pricing client can only access calendar import routes');
+    }
     if (!required || required.length === 0) {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
-    const authUser: AuthUser | undefined = request.user;
     if (!authUser) {
       throw new ForbiddenException('No authenticated user');
     }
