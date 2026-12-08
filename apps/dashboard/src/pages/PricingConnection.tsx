@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useProperty } from '../context/PropertyContext';
@@ -9,25 +8,34 @@ import { useProperty } from '../context/PropertyContext';
 const base = '/v1/admin/pricing-connection';
 const quiet = { skipErrorToast: true };
 const section = 'rounded-xl border border-gray-200 bg-white p-4 sm:p-5';
-const field = 'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-telivity-navy';
-const secondary = 'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50';
-const primary = 'rounded-lg bg-telivity-teal px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
-const time = (ms: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(ms);
-const day = (date: string) => new Intl.DateTimeFormat(undefined, {day:'numeric', month:'short', timeZone:'UTC'}).format(new Date(date + 'T12:00:00Z'));
+const field = 'min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-telivity-navy';
+const secondary = 'min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50';
+const primary = 'min-h-10 rounded-lg bg-telivity-teal px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
+const time = (ms: number) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(ms);
+const day = (date: string) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'));
 const frequency = (n: number) => n === 60 ? 'Every hour' : n === 1440 ? 'Daily' : 'Every ' + n / 60 + ' hours';
-const unpack = (response: {data: any}) => response.data?.data ?? response.data;
+const unpack = (response: { data: any }) => response.data?.data ?? response.data;
+
 interface Mapping { propertyId: string; roomTypeId: string; ratePlanId: string; id: string; pms: string }
+interface Listing { id: string; pms: string; name: string; syncOn: boolean }
+interface Account { id: string; name: string; listings: Listing[] }
+interface Match { propertyId: string; accountId: string; mappings: Mapping[] }
+interface PropertySync extends Omit<Match, 'accountId'> {
+  accountId: string | null; enabled: boolean; busy: boolean; intervalMinutes: number | null;
+  next: number | null; lastSuccess: number | null; error: string | null;
+}
 interface State {
-  provider: string; propertyIds: string[]; connected: boolean; enabled: boolean; busy: boolean; version: number;
-  lastSuccess: number | null; next: number | null; error: string | null; intervalMinutes: number; intervals: number[];
-  listings: {id: string; pms: string; name: string; syncOn: boolean}[]; mappings: Mapping[];
+  provider: string; propertyIds: string[]; version: number; accounts: Account[]; properties: PropertySync[];
+  defaultIntervalMinutes: number; intervals: number[];
 }
+interface Outcome { propertyId: string; error?: string }
 interface Preview {
-  from: string; to: string; previewToken: string;
-  rooms: {listing: string; currency: string; sample: {date: string; price: number; minStay: number; closedToArrival: boolean; closedToDeparture: boolean}[]}[];
+  previewToken: string | null;
+  results: (Outcome & { from?: string; to?: string;
+    rooms?: { listing: string; currency: string; sample: { date: string; price: number; minStay: number; closedToArrival: boolean; closedToDeparture: boolean }[] }[] })[];
 }
-interface Plan { id: string; name: string; roomTypeId: string; type: string; isActive: boolean; channelCodes?: string[]; currencyCode?: string; importSource?: string }
-interface Target { ratePlanId: string; roomTypeId: string; propertyId: string; label: string; occupied: boolean }
+interface Plan { id: string; name: string; roomTypeId: string; type: string; isActive: boolean; channelCodes?: string[]; importSource?: string }
+interface Target { ratePlanId: string; roomTypeId: string; label: string; occupied: boolean }
 
 export function usePricingAccess(enabled = true) {
   const { hasRole } = useAuth();
@@ -36,105 +44,267 @@ export function usePricingAccess(enabled = true) {
 }
 
 export default function PricingConnection() {
+  const { propertyId } = useProperty();
   const query = useQuery({ queryKey: ['pricing-connection-status'], queryFn: async () => unpack(await api.get(base, quiet)) as State,
-    retry: false, refetchInterval: q => q.state.data?.busy || (q.state.data?.next && q.state.data.next <= Date.now()) ? 2000 : 30000 });
-  if (!query.data) return <p role={query.isError ? 'alert' : 'status'}>{query.isError ? 'Pricing settings are unavailable for this account.' : 'Loading pricing settings…'}</p>;
-  return <ConnectionForm state={query.data} refresh={() => query.refetch()} />;
+    retry: false, refetchInterval: q => q.state.data?.properties?.some(p => p.busy || (p.next !== null && p.next <= Date.now())) ? 2000 : 30000 });
+  if (!query.data) return <p role={query.isError ? 'alert' : 'status'}>{query.isError ? 'Pricing settings are unavailable.' : 'Loading pricing settings…'}</p>;
+  return <Workspace key={propertyId ?? 'portfolio'} state={query.data} refresh={() => query.refetch()} />;
 }
 
-function ConnectionForm({state, refresh}: {state: State; refresh: () => Promise<unknown>}) {
+function Workspace({ state, refresh }: { state: State; refresh: () => Promise<unknown> }) {
   const { properties, propertyId } = useProperty();
-  const [key, setKey] = useState('');
-  const [editKey, setEditKey] = useState(false);
-  const [choices, setChoices] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState<(Preview & {version: number}) | null>(null);
+  const portfolio = !propertyId || propertyId === 'portfolio';
+  const named = (id: string) => properties.find(p => p.id === id)?.name ?? 'Property';
+  const visible = state.properties.filter(p => portfolio || propertyId === p.propertyId);
+  const [selectedIds, setSelectedIds] = useState(() => visible.length === 1 ? [visible[0].propertyId] : []);
+  const selected = visible.filter(p => selectedIds.includes(p.propertyId));
+  const [accountForm, setAccountForm] = useState<{ id?: string; name: string; key: string } | null>(null);
+  const [drafts, setDrafts] = useState<Match[] | null>(null);
+  const [preview, setPreview] = useState<(Preview & { version: number }) | null>(null);
   const [pending, setPending] = useState('');
   const [message, setMessage] = useState('');
+  const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [error, setError] = useState('');
-  const waiting = Boolean(pending || state.busy);
+  const [override, setOverride] = useState('default');
   const currentPreview = preview?.version === state.version ? preview : null;
-  const targetQueries = useQueries({ queries: state.propertyIds.map(id => ({
-    queryKey: ['pricing-connection-targets', id], queryFn: async (): Promise<Target[]> => {
-      const options = { ...quiet, params: {propertyId: id} };
-      const [plans, rooms] = await Promise.all([api.get('/v1/rate-plans', options), api.get('/v1/rooms/types', options)]);
-      const roomNames = new Map<string,string>(unpack(rooms).map((r: {id:string; name:string}) => [r.id, r.name]));
-      return (unpack(plans) as Plan[]).filter(p => p.type === 'bar' && p.isActive && p.roomTypeId && roomNames.has(p.roomTypeId)
-        && p.channelCodes?.length && p.channelCodes.every(channel => channel === 'booking_engine')).map(p => ({
-          ratePlanId: p.id, roomTypeId: p.roomTypeId, propertyId: id, occupied: Boolean(p.importSource),
-          label: roomNames.get(p.roomTypeId) + ' · ' + p.name }));
-    },
-  })) });
-  const targets = targetQueries.flatMap(q => q.data ?? []);
-  const label = (target: Target) => (properties.find(p => p.id === target.propertyId)?.name ?? 'Property') + ' · ' + target.label;
-  const mappings = [...state.mappings];
-  for (const listing of state.listings) {
-    if (mappings.some(m => m.id === listing.id)) continue;
-    const target = targets.find(t => t.ratePlanId === choices[listing.id]);
-    if (target) mappings.push({id:listing.id, pms:listing.pms, ratePlanId:target.ratePlanId, roomTypeId:target.roomTypeId, propertyId:target.propertyId});
-  }
+  const readyCount = currentPreview?.results.filter(row => !row.error).length ?? 0;
+  const hasSelection = selected.length > 0;
+  const selectedScopes = selected.map(p => p.propertyId);
 
   async function act(action: string, values: Record<string, unknown> = {}) {
-    setPending(action); setError(''); setMessage('');
+    setPending(action);
+    setError('');
+    setMessage('');
+    setOutcomes([]);
     try {
-      const result = unpack(await api.post(base + '/' + action, {version: state.version, ...values}, quiet));
-      if (action === 'preview') setPreview({...result, version: state.version});
-      else {
+      const result = unpack(await api.post(base + '/' + action, { version: state.version, ...values }, quiet));
+      if (action === 'preview') {
+        setPreview({ ...result, version: state.version });
+      } else {
         setPreview(null);
-        if (action === 'connect') { setKey(''); setEditKey(false); }
-        if (action === 'enable') setChoices({});
-        const messages: Record<string,string> = {connect:'Account connected.', discover:'Listing directory refreshed.', schedule:'Check frequency saved.',
-          check:'Price check requested.', enable:'Sync enabled. The first check is due now.', pause:'Automatic checks paused. Current nightly prices are retained.'};
+        if (action === 'connect') setAccountForm(null);
+        if (action === 'enable') {
+          const failed = preview?.results.filter(item => item.error).map(item => item.propertyId) ?? [];
+          setDrafts(current => failed.length ? current?.filter(item => failed.includes(item.propertyId)) ?? null : null);
+          setOutcomes(preview?.results.filter(item => item.error) ?? []);
+        }
+        else setOutcomes(result.results?.filter((item: Outcome) => item.error) ?? []);
+        const count = result.results?.filter((item: Outcome) => !item.error).length;
+        const messages: Record<string, string> = {
+          connect: 'Account saved.', discover: 'Listings refreshed.', 'default-schedule': 'Default frequency saved.',
+          check: `Price check requested for ${count} properties.`, enable: 'Sync enabled for the previewed matches.',
+          schedule: `Frequency saved for ${count} properties.`, pause: `Paused sync for ${count} properties. Current rates are retained.`,
+          resume: `Resumed sync for ${count} properties.`,
+        };
         setMessage(messages[action]);
       }
-    } catch (e: any) { setError(e?.response?.data?.message || 'Could not complete the request. Please try again.'); }
-    finally { await refresh(); setPending(''); }
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'Could not complete the request. Please try again.');
+    } finally {
+      await refresh();
+      setPending('');
+    }
   }
 
-  return <section className="max-w-5xl space-y-4 pb-8 text-telivity-navy">
-    <header><h1 className="text-2xl font-semibold">{state.provider}</h1>
-      <p className="mt-1 text-sm text-telivity-slate">Bring nightly prices and stay rules into your direct-booking rate plans.</p></header>
+  function changeSelection(ids: string[]) {
+    setSelectedIds(ids);
+    setDrafts(null);
+    setPreview(null);
+    setOutcomes([]);
+    setMessage('');
+  }
+
+  function changeDraft(next: Match) {
+    setDrafts(current => current?.map(draft => draft.propertyId === next.propertyId ? next : draft) ?? null);
+    setPreview(null);
+  }
+
+  return <section className="max-w-6xl space-y-4 pb-8 text-telivity-navy">
+    <header>
+      <h1 className="text-2xl font-semibold">{state.provider}</h1>
+      <p className="mt-1 text-sm text-telivity-slate">Set up nightly pricing for one property or manage several together.</p>
+    </header>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    <div role="status" aria-live="polite" className={message || pending ? 'text-sm' : 'sr-only'}>{pending ? 'Working…' : message}</div>
-    <section className={section}><div className="flex flex-wrap items-center justify-between gap-3"><div>
-      <h2 className="font-semibold">Pricing account</h2><p className="mt-1 text-sm text-telivity-slate">{state.connected ? 'Connected to ' + state.provider : 'Connect an account to see its listings.'}</p>
-    </div>{state.connected && !editKey && <button className={secondary} disabled={waiting} onClick={() => setEditKey(true)}>Update account key</button>}</div>
-    {(editKey || !state.connected) && <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={e => {e.preventDefault(); void act('connect', {key});}}>
-      <label className="grid gap-1 text-sm">Customer API key<input className={field} type="password" autoComplete="new-password" value={key} onChange={e=>setKey(e.target.value)} required /></label>
-      <button className={primary} disabled={waiting || !key.trim()}>Connect account</button>
-      {editKey && <button type="button" className={secondary} onClick={() => {setKey(''); setEditKey(false);}}>Cancel</button>}
-    </form>}</section>
-    {state.connected && <><section className={section}><div className="flex flex-wrap items-center justify-between gap-3"><div>
-      <h2 className="font-semibold">Listing matches</h2><p className="mt-1 text-sm text-telivity-slate">Choose the room and rate plan that should receive each listing’s prices.</p></div>
-      <button className={secondary} disabled={waiting} onClick={()=>act('discover')}>Refresh listings</button></div>
-      {targetQueries.some(q=>q.isError) && <p role="alert" className="mt-3 text-sm">Some room and rate plan names could not be loaded.</p>}
-      <ul className="mt-3 divide-y divide-gray-200">{state.listings.map(listing => {
-        const match = state.mappings.find(m=>m.id===listing.id), target = targets.find(t=>t.ratePlanId===match?.ratePlanId);
-        return <li key={listing.id} className="grid gap-2 py-3 text-sm sm:grid-cols-2 sm:items-center"><div className="font-medium">{listing.name}</div>
-          {match ? <div>{target ? <Link className="text-telivity-teal underline" to={'/rate-plans/' + match.ratePlanId + '?propertyId=' + (propertyId === match.propertyId ? propertyId : 'portfolio') + '&ratePropertyId=' + match.propertyId}>{label(target)}</Link> : 'Matched rate plan'}</div>
-          : listing.syncOn ? <select aria-label={'Room and rate plan for ' + listing.name} className={field+' w-full min-w-0'} disabled={waiting} value={choices[listing.id] || ''} onChange={e=>{setChoices({...choices,[listing.id]:e.target.value});setPreview(null);}}>
-            <option value="">Choose room and rate plan</option>{targets.filter(t=>!t.occupied && !mappings.some(m=>m.id!==listing.id && m.ratePlanId===t.ratePlanId)).map(t=><option key={t.ratePlanId} value={t.ratePlanId}>{label(t)}</option>)}</select>
-          : <span>Turn on Sync Prices in {state.provider} to match this listing.</span>}</li>;
-      })}</ul>
-      {!state.listings.length && <p className="py-3 text-sm">No listings found. Refresh after adding a listing to the pricing account.</p>}
-      <button className={secondary} disabled={waiting || !mappings.length} onClick={()=>act('preview',{mappings})}>Preview prices</button>
-      {currentPreview && <section className="mt-4 border-t border-gray-200 pt-4" aria-label="Price preview"><h3 className="font-semibold">Price preview</h3>
-        <p className="mt-1 text-sm text-telivity-slate">First three nights of the calendar from {day(currentPreview.from)} to {day(currentPreview.to)}.</p>
-        {currentPreview.rooms.map(room=><div key={room.listing} className="mt-3"><h4 className="text-sm font-medium">{state.listings.find(l=>l.id===room.listing)?.name}</h4>
-          <ul className="mt-1 flex flex-wrap gap-2">{room.sample.map(n=><li key={n.date} className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
-            {day(n.date)} · {new Intl.NumberFormat(undefined,{style:'currency',currency:room.currency,maximumFractionDigits:2}).format(n.price)}<span className="block text-xs text-telivity-slate">{n.minStay}-night minimum{n.closedToArrival && ' · No check-in'}{n.closedToDeparture && ' · No check-out'}</span>
-          </li>)}</ul></div>)}
-        {(!state.enabled || mappings.length !== state.mappings.length) && <button className={primary+' mt-4'} disabled={waiting} onClick={()=>act('enable',{previewToken:currentPreview.previewToken})}>Enable sync</button>}
-      </section>}
+    <div role="status" className={message || pending ? 'text-sm' : 'sr-only'}>{pending ? 'Working…' : message}</div>
+    {outcomes.length > 0 && <ul aria-label="Properties that were skipped" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+      {outcomes.map(p => <li key={p.propertyId}>{named(p.propertyId)} · {p.error}</li>)}
+    </ul>}
+
+    <section className={section}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold">Pricing accounts</h2>
+        <button className={secondary} disabled={!!pending} onClick={() => setAccountForm({name:'',key:''})}>Add account</button>
+      </div>
+      {state.accounts.length === 0 && <p className="mt-2 text-sm text-telivity-slate">Connect a {state.provider} account to choose its listings.</p>}
+      <ul className="divide-y divide-gray-200">
+        {state.accounts.map(a => <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+          <div><p className="font-medium">{a.name}</p><p className="text-telivity-slate">{a.listings.length} listings · {state.properties.filter(p => p.accountId === a.id).length} properties</p></div>
+          <div className="flex flex-wrap gap-2">
+            <button className={secondary} aria-label={'Refresh listings for ' + a.name} disabled={!!pending} onClick={() => act('discover', { accountId: a.id })}>Refresh listings</button>
+            <button className={secondary} aria-label={'Edit ' + a.name} disabled={!!pending} onClick={() => setAccountForm({id:a.id,name:a.name,key:''})}>Edit</button>
+          </div>
+        </li>)}
+      </ul>
+      {accountForm && <form className="mt-3 flex flex-wrap items-end gap-3 border-t border-gray-200 pt-4" onSubmit={(event: FormEvent) => { event.preventDefault(); void act('connect', { accountId: accountForm.id, name: accountForm.name, key: accountForm.key }); }}>
+        <label className="grid gap-1 text-sm">Account name<input className={field} required maxLength={80} value={accountForm.name} onChange={e => setAccountForm({...accountForm,name:e.target.value})} /></label>
+        <label className="grid gap-1 text-sm">Customer API key<input className={field} type="password" autoComplete="new-password" maxLength={512} required={!accountForm.id} placeholder={accountForm.id ? 'Keep current key' : undefined} value={accountForm.key} onChange={e => setAccountForm({...accountForm,key:e.target.value})} /></label>
+        <button className={primary} disabled={!!pending}>{accountForm.id ? 'Save account' : 'Connect account'}</button>
+        <button className={secondary} type="button" disabled={!!pending} onClick={() => setAccountForm(null)}>Cancel</button>
+      </form>}
     </section>
-    <section className={section}><div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-semibold">Automatic price checks</h2>
-      <p className="mt-1 text-sm">{state.busy ? 'Check in progress' : state.enabled ? 'Sync is on' : 'Sync is paused'}</p></div>
-      {state.enabled && <button className={secondary+' inline-flex items-center gap-2 self-start'} disabled={waiting} onClick={()=>act('check')}><RefreshCw size={15} aria-hidden="true"/>Check now</button>}</div>
-      <dl className="my-4 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-telivity-slate">Last successful check</dt><dd>{state.lastSuccess ? time(state.lastSuccess) : 'Awaiting first check'}</dd></div>
-      <div><dt className="text-telivity-slate">Next check</dt><dd>{state.enabled && state.next ? state.next <= Date.now() ? 'Due now' : time(state.next) : 'Paused'}</dd></div></dl>
-      {state.error && <p role="alert" className="mb-3 text-sm text-amber-900">{state.error}{state.enabled && ' The next check will retry.'}</p>}
-      <div className="flex flex-wrap items-end justify-between gap-3 border-t border-gray-200 pt-3"><label className="grid gap-1 text-sm">Check frequency
-        <select className={field} value={state.intervalMinutes} disabled={waiting} onChange={e=>act('schedule',{intervalMinutes:Number(e.target.value)})}>{state.intervals.map(n=><option key={n} value={n}>{frequency(n)}</option>)}</select></label>
-        {state.enabled ? <button className={secondary} disabled={waiting} onClick={()=>act('pause')}>Pause sync</button> : <p className="text-sm text-telivity-slate">Preview your matches to enable sync.</p>}</div>
-    </section></>}
+
+    <section className={section}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><h2 className="font-semibold">Property sync</h2><p className="mt-1 text-sm text-telivity-slate">Select the properties you want to manage together.</p></div>
+        {portfolio && <label className="grid gap-1 text-sm">Default check frequency<select className={field} value={state.defaultIntervalMinutes} disabled={!!pending} onChange={e => act('default-schedule', {intervalMinutes:Number(e.target.value)})}>
+          {state.intervals.map(n => <option key={n} value={n}>{frequency(n)}</option>)}
+        </select></label>}
+      </div>
+      {visible.length === 0 ? <p className="mt-4 text-sm">Pricing sync is unavailable for this property. Choose All Properties to see eligible properties.</p> : <>
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-gray-200 py-2">
+          <label className="inline-flex min-h-10 items-center gap-2 px-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-telivity-teal" checked={selected.length === visible.length}
+            ref={input => { if (input) input.indeterminate = hasSelection && selected.length < visible.length; }}
+            onChange={event => changeSelection(event.target.checked ? visible.map(p => p.propertyId) : [])} />Select all</label>
+          <span className="mr-auto text-sm text-telivity-slate">{selected.length} selected</span>
+          <button className={secondary} disabled={!!pending || !hasSelection || !state.accounts.length} onClick={() => {
+            setDrafts(selected.map(p => ({ propertyId:p.propertyId, accountId:p.accountId ?? (state.accounts.length === 1 ? state.accounts[0].id : ''), mappings:p.mappings })));
+            setPreview(null);
+          }}>Set up matches</button>
+          <button className={secondary} disabled={!!pending || !selected.some(p => p.enabled && !p.busy)} onClick={() => act('check', {propertyIds:selectedScopes})}>Check now</button>
+          <button className={secondary} disabled={!!pending || !selected.some(p => p.enabled && !p.busy)} onClick={() => act('pause', {propertyIds:selectedScopes})}>Pause</button>
+          <button className={secondary} disabled={!!pending || !selected.some(p => !p.enabled && p.mappings.length)} onClick={() => act('resume', {propertyIds:selectedScopes})}>Resume</button>
+        </div>
+        <ul className="divide-y divide-gray-200">
+          {visible.map(p => <li key={p.propertyId} className="grid gap-2 py-3 text-sm sm:grid-cols-[minmax(12rem,1fr)_minmax(8rem,0.65fr)_minmax(10rem,1fr)]">
+            <div>
+              <label className="flex items-start gap-2 font-medium">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-telivity-teal" checked={selectedIds.includes(p.propertyId)}
+                  onChange={event => changeSelection(event.target.checked ? [...selectedIds,p.propertyId] : selectedIds.filter(id => id !== p.propertyId))} />
+                {named(p.propertyId)}
+              </label>
+              <p className="ml-6 mt-1 text-telivity-slate">{state.accounts.find(a => a.id === p.accountId)?.name ?? 'Manual rates'}{p.mappings.length > 0 && ` · ${p.mappings.length} matched`}</p>
+            </div>
+            <div>
+              <p className={p.error ? 'font-medium text-amber-900' : 'font-medium'}>{p.busy ? 'Checking…' : !p.mappings.length ? 'Ready to set up' : !p.enabled ? 'Paused' : p.error ? 'Needs attention' : 'Sync on'}</p>
+              <p className="text-telivity-slate">{frequency(p.intervalMinutes ?? state.defaultIntervalMinutes)}{p.intervalMinutes === null && ' · Default'}</p>
+            </div>
+            <div className="text-telivity-slate">
+              {p.lastSuccess !== null && <p>Last success · {time(p.lastSuccess)}</p>}
+              {p.next !== null && <p>Next check · {p.next <= Date.now() ? 'Due now' : time(p.next)}</p>}
+              {p.error && <p className="mt-1 text-amber-900">{p.error}</p>}
+            </div>
+          </li>)}
+        </ul>
+        <div className="flex flex-wrap items-end gap-2 border-t border-gray-200 pt-3">
+          <label className="grid gap-1 text-sm">Frequency for selected properties<select className={field} value={override} onChange={e => setOverride(e.target.value)}>
+            <option value="default">Use default</option>{state.intervals.map(n => <option key={n} value={n}>{frequency(n)}</option>)}
+          </select></label>
+          <button className={secondary} disabled={!!pending || !hasSelection} onClick={() => act('schedule', {propertyIds:selectedScopes,intervalMinutes:override === 'default' ? null : Number(override)})}>Apply frequency</button>
+        </div>
+      </>}
+    </section>
+
+    {drafts && <section className={section} aria-label="Listing matches">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 className="font-semibold">Listing matches</h2>
+        {drafts.length > 1 && state.accounts.length > 1 && <label className="grid gap-1 text-sm">Account for selected properties<select className={field} value="" disabled={!!pending} onChange={e => {
+          const accountId = e.target.value;
+          setDrafts(drafts.map(draft => ({...draft,accountId})));
+          setPreview(null);
+        }}>
+          <option value="" disabled>Choose an account</option>{state.accounts.map(a => <option value={a.id} key={a.id}>{a.name}</option>)}
+        </select></label>}
+      </div>
+      <div className="mt-3 divide-y divide-gray-200">
+        {drafts.map(draft => <MatchEditor key={draft.propertyId} draft={draft} name={named(draft.propertyId)} accounts={state.accounts}
+          saved={state.properties.find(p => p.propertyId === draft.propertyId)?.mappings ?? []}
+          used={state.properties.flatMap(p => p.mappings).concat(drafts.flatMap(d => d.mappings))}
+          disabled={!!pending} onChange={changeDraft} />)}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className={primary} disabled={!!pending || drafts.some(d => !d.accountId || !d.mappings.length)} onClick={() => act('preview', {matches:drafts})}>Preview prices</button>
+        <button className={secondary} disabled={!!pending} onClick={() => {setDrafts(null);setPreview(null);}}>Close matches</button>
+      </div>
+      {currentPreview && <section className="mt-4 border-t border-gray-200 pt-4" aria-label="Price preview">
+        <h3 className="font-semibold">Price preview</h3>
+        {currentPreview.results.map(row => {
+          const account = state.accounts.find(a => a.id === drafts.find(d => d.propertyId === row.propertyId)?.accountId);
+          return <div key={row.propertyId} className="mt-3 text-sm">
+            <h4 className="font-medium">{named(row.propertyId)}</h4>
+            {row.error && <p className="text-amber-900">{row.error}</p>}
+            {row.from && row.to && <p className="text-telivity-slate">First three nights of {day(row.from)} to {day(row.to)}.</p>}
+            {row.rooms?.map(room => <div key={room.listing} className="my-2">
+              <p>{account?.listings.find(l => l.id === room.listing)?.name ?? 'Matched listing'}</p>
+              <ul className="mt-1 flex flex-wrap gap-2">{room.sample.map(night => <li key={night.date} className="rounded-lg bg-gray-50 px-3 py-2">
+                {day(night.date)} · {new Intl.NumberFormat(undefined,{style:'currency',currency:room.currency}).format(night.price)}
+                <span className="block text-xs text-telivity-slate">{night.minStay}-night minimum{night.closedToArrival && ' · No check-in'}{night.closedToDeparture && ' · No check-out'}</span>
+              </li>)}</ul>
+            </div>)}
+          </div>;
+        })}
+        {currentPreview.previewToken && <button className={primary+' mt-3'} disabled={!!pending} onClick={() => act('enable', {previewToken:currentPreview.previewToken})}>Enable sync for {readyCount} {readyCount === 1 ? 'property' : 'properties'}</button>}
+      </section>}
+    </section>}
   </section>;
+}
+
+function MatchEditor({ draft, name, accounts, saved, used, disabled, onChange }: {
+  draft: Match; name: string; accounts: Account[]; saved: Mapping[]; used: Mapping[]; disabled: boolean; onChange: (draft: Match) => void;
+}) {
+  const [listingId, setListingId] = useState('');
+  const [planId, setPlanId] = useState('');
+  const account = accounts.find(a => a.id === draft.accountId);
+  const query = useQuery({
+    queryKey: ['pricing-connection-targets', draft.propertyId],
+    queryFn: async (): Promise<Target[]> => {
+      const options = { ...quiet, params: { propertyId:draft.propertyId } };
+      const [plans, rooms] = await Promise.all([api.get('/v1/rate-plans', options), api.get('/v1/rooms/types', options)]);
+      const roomNames = new Map<string,string>(unpack(rooms).map((r: { id:string; name:string }) => [r.id, r.name]));
+      return (unpack(plans) as Plan[]).filter(p => p.type === 'bar' && p.isActive && p.roomTypeId && roomNames.has(p.roomTypeId)
+        && p.channelCodes?.length && p.channelCodes.every(channel => channel === 'booking_engine')).map(p => ({
+          ratePlanId:p.id, roomTypeId:p.roomTypeId, occupied:Boolean(p.importSource), label:roomNames.get(p.roomTypeId) + ' · ' + p.name,
+        }));
+    },
+  });
+  const targets = query.data ?? [];
+  const listings = account?.listings.filter(l => l.syncOn && !used.some(m => m.pms === l.pms && m.id === l.id)) ?? [];
+  const availablePlans = targets.filter(t => !t.occupied && !draft.mappings.some(m => m.ratePlanId === t.ratePlanId));
+  const pickedListing = listings.find(l => l.id === listingId);
+  const pickedPlan = availablePlans.find(t => t.ratePlanId === planId);
+
+  function addMatch() {
+    if (!pickedListing || !pickedPlan) return;
+    const mapping = { id:pickedListing.id, pms:pickedListing.pms, ratePlanId:pickedPlan.ratePlanId, roomTypeId:pickedPlan.roomTypeId, propertyId:draft.propertyId };
+    onChange({...draft,mappings:[...draft.mappings,mapping]});
+    setListingId('');
+    setPlanId('');
+  }
+
+  return <fieldset className="min-w-0 pb-4 pt-3" disabled={disabled}>
+    <legend className="text-sm font-semibold">{name}</legend>
+    <label className="grid max-w-sm gap-1 text-sm">Pricing account for {name}<select className={field} value={draft.accountId} onChange={e => {
+      onChange({...draft,accountId:e.target.value});setListingId('');setPlanId('');
+    }}>
+      <option value="">Choose account</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+    </select></label>
+    {query.isError && <p role="alert" className="mt-2 text-sm">Room and rate plan names could not be loaded.</p>}
+    {draft.mappings.length > 0 && <ul className="mt-2 space-y-1 text-sm">
+      {draft.mappings.map(m => <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1" key={m.ratePlanId}>
+        <span>{account?.listings.find(l => l.id === m.id && l.pms === m.pms)?.name ?? 'Existing listing'}</span>
+        <Link className="text-telivity-teal underline" to={'/rate-plans/' + m.ratePlanId + '?propertyId=portfolio&ratePropertyId=' + m.propertyId}>{targets.find(t => t.ratePlanId === m.ratePlanId)?.label ?? 'View rate plan'}</Link>
+        {!saved.some(old => old.ratePlanId === m.ratePlanId) && <button className="text-telivity-teal underline" onClick={() => onChange({...draft,mappings:draft.mappings.filter(row => row.ratePlanId !== m.ratePlanId)})}>Remove match</button>}
+      </li>)}
+    </ul>}
+    {account && availablePlans.length > 0 && listings.length > 0 && <div className="mt-3 flex flex-wrap items-end gap-2">
+      <label className="grid w-full max-w-sm gap-1 text-sm">Listing for {name}<select className={field+' min-w-0'} value={pickedListing?.id ?? ''} onChange={e => setListingId(e.target.value)}>
+        <option value="">Choose listing</option>{listings.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+      </select></label>
+      <label className="grid w-full max-w-sm gap-1 text-sm">Rate plan for {name}<select className={field+' min-w-0'} value={pickedPlan?.ratePlanId ?? ''} onChange={e => setPlanId(e.target.value)}>
+        <option value="">Choose room and rate plan</option>{availablePlans.map(p => <option key={p.ratePlanId} value={p.ratePlanId}>{p.label}</option>)}
+      </select></label>
+      <button className={secondary} disabled={!pickedListing || !pickedPlan} onClick={addMatch}>Add match</button>
+    </div>}
+    {account && !listings.length && !draft.mappings.length && <p className="mt-2 text-sm text-telivity-slate">No unmatched syncing listings in this account.</p>}
+    {account && query.isSuccess && !availablePlans.length && !draft.mappings.length && <p className="mt-2 text-sm text-telivity-slate">No eligible direct-booking rate plans at this property.</p>}
+  </fieldset>;
 }

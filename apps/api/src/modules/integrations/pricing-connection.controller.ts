@@ -5,7 +5,7 @@ import { CurrentUser, type AuthUser } from '../auth/current-user.decorator';
 import { PermissionsService } from '../auth/permissions.service';
 import { Roles } from '../auth/roles.decorator';
 
-const actions = new Set(['connect', 'discover', 'preview', 'enable', 'schedule', 'pause', 'check']);
+const actions = new Set(['connect', 'discover', 'preview', 'enable', 'default-schedule', 'schedule', 'pause', 'resume', 'check']);
 
 @ApiTags('integrations')
 @Roles('admin')
