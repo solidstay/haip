@@ -33,8 +33,9 @@ interface State {
 interface Outcome { propertyId: string; error?: string }
 interface Preview {
   previewToken: string | null;
-  results: (Outcome & { from?: string; to?: string; replacement?: boolean;
-    rooms?: { listing: string; currency: string; sample: { date: string; price: number; minStay: number; closedToArrival: boolean; closedToDeparture: boolean }[] }[] })[];
+  results: (Outcome & { to?: string; replacement?: boolean;
+    rooms?: { listing: string; currency: string; to?: string; limitedByPlanEnd?: boolean;
+      sample: { date: string; price: number; minStay: number; closedToArrival: boolean; closedToDeparture: boolean }[] }[] })[];
 }
 interface Plan { id: string; name: string; roomTypeId: string; type: string; isActive: boolean; channelCodes?: string[]; importSource?: string }
 interface Target { ratePlanId: string; roomTypeId: string; label: string; occupied: boolean }
@@ -282,14 +283,20 @@ function Workspace({ state, refresh }: { state: State; refresh: () => Promise<un
           return <div key={row.propertyId} className="mt-3 text-sm">
             <h4 className="font-medium">{named(row.propertyId)}</h4>
             {row.error && <p className="text-amber-900">{row.error}</p>}
-            {row.from && row.to && <p className="text-telivity-slate">First three nights of {day(row.from)} to {day(row.to)}.</p>}
-            {row.rooms?.map(room => <div key={room.listing} className="my-2">
-              <p>{account?.listings.find(l => l.id === room.listing)?.name ?? 'Matched listing'}</p>
-              <ul className="mt-1 flex flex-wrap gap-2">{room.sample.map(night => <li key={night.date} className="rounded-lg bg-gray-50 px-3 py-2">
-                {day(night.date)} · {new Intl.NumberFormat(undefined,{style:'currency',currency:room.currency}).format(night.price)}
-                <span className="block text-xs text-telivity-slate">{night.minStay}-night minimum{night.closedToArrival && ' · No check-in'}{night.closedToDeparture && ' · No check-out'}</span>
-              </li>)}</ul>
-            </div>)}
+            {row.rooms?.map(room => {
+              const cutoff = room.to ?? row.to;
+              return <div key={room.listing} className="my-2">
+                <p>{account?.listings.find(l => l.id === room.listing)?.name ?? 'Matched listing'}</p>
+                {cutoff && <p className="text-telivity-slate">
+                  <strong className="font-medium text-telivity-navy">Last bookable night {day(cutoff, 'numeric')}</strong>
+                  {room.limitedByPlanEnd && ' · Rate plan ends on this date'}
+                </p>}
+                <ul className="mt-1 flex flex-wrap gap-2">{room.sample.map(night => <li key={night.date} className="rounded-lg bg-gray-50 px-3 py-2">
+                  {day(night.date)} · {new Intl.NumberFormat(undefined,{style:'currency',currency:room.currency}).format(night.price)}
+                  <span className="block text-xs text-telivity-slate">{night.minStay}-night minimum{night.closedToArrival && ' · No check-in'}{night.closedToDeparture && ' · No check-out'}</span>
+                </li>)}</ul>
+              </div>;
+            })}
           </div>;
         })}
         {currentPreview.previewToken && <button className={primary+' mt-3'} disabled={!!pending} onClick={() => act('enable', {previewToken:currentPreview.previewToken})}>{replacing ? 'Confirm changes for ' : 'Enable sync for '}{propertyCount(readyCount)}</button>}
