@@ -54,6 +54,7 @@ export const housekeepingTasks = pgTable('housekeeping_tasks', {
   completedAt: timestamp('completed_at', { withTimezone: true }),
   inspectedBy: uuid('inspected_by'), // Inspector user ID
   inspectedAt: timestamp('inspected_at', { withTimezone: true }),
+  autoInspected: boolean('auto_inspected').notNull().default(false),
 
   // Checklist (KB 5.6: digital inspection checklists per room type)
   checklist: jsonb('checklist').$type<Array<{ item: string; checked: boolean; notes?: string }>>(),

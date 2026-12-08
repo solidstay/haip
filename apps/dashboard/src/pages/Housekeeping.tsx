@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -43,6 +43,7 @@ interface Task {
   roomNumber?: string;
   type: string;
   status: string;
+  autoInspected?: boolean;
   priority: number;
   assignedTo?: string;
   assignedAt?: string;
@@ -110,9 +111,10 @@ function isHousekeepingStaff(user: AdminUser): boolean {
 }
 
 // ---- Dashboard ----
-function HousekeepingDashboard() {
+function HousekeepingDashboard({ scope }: { scope?: string } = {}) {
   const { t } = useTranslation();
-  const { propertyId } = useProperty();
+  const { propertyId: currentProperty } = useProperty();
+  const propertyId = scope ?? currentProperty;
   const today = format(new Date(), 'yyyy-MM-dd');
   const tomorrow = format(addDays(new Date(), 1), 'yyyy-MM-dd');
 
@@ -123,6 +125,7 @@ function HousekeepingDashboard() {
         .get('/v1/housekeeping/dashboard', { params: { propertyId, serviceDate: today } })
         .then((r) => r.data),
     enabled: !!propertyId,
+    refetchInterval: scope ? 15_000 : false,
   });
 
   const { data: forecastData } = useQuery({
@@ -135,6 +138,7 @@ function HousekeepingDashboard() {
           return 'expectedCheckouts' in body ? body : body.data;
         }),
     enabled: !!propertyId,
+    refetchInterval: scope ? 15_000 : false,
   });
 
   const dash = dashData?.data ?? dashData ?? {};
@@ -565,7 +569,7 @@ function TaskBoard() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={task.status} />
+                    <StatusBadge status={task.status} label={task.autoInspected ? 'Automatically passed' : task.status === 'completed' ? 'Awaiting inspection' : undefined} />
                   </td>
                   <td className="px-4 py-3 text-sm text-telivity-slate">
                     {task.assignedTo ? staffLabel(task.assignedTo) : '—'}
@@ -598,7 +602,7 @@ function TaskBoard() {
         {taskDetail && (
           <div className="space-y-4">
             <div className="flex items-center gap-2">
-              <StatusBadge status={taskDetail.status} />
+              <StatusBadge status={taskDetail.status} label={taskDetail.autoInspected ? 'Automatically passed' : taskDetail.status === 'completed' ? 'Awaiting inspection' : undefined} />
               <span className="text-sm text-telivity-slate">
                 {t(`housekeeping.taskTypes.${taskDetail.type}`, {
                   defaultValue: taskDetail.type.replace(/_/g, ' '),
@@ -796,9 +800,10 @@ function TaskBoard() {
 }
 
 // ---- Analytics ----
-function HousekeepingAnalytics() {
+function HousekeepingAnalytics({ scope }: { scope?: string } = {}) {
   const { t } = useTranslation();
-  const { propertyId } = useProperty();
+  const { propertyId: currentProperty } = useProperty();
+  const propertyId = scope ?? currentProperty;
   const today = format(new Date(), 'yyyy-MM-dd');
   const startDate = format(addDays(new Date(), -30), 'yyyy-MM-dd');
 
@@ -809,6 +814,7 @@ function HousekeepingAnalytics() {
         .get('/v1/housekeeping/analytics', { params: { propertyId, startDate, endDate: today } })
         .then((r) => r.data),
     enabled: !!propertyId,
+    refetchInterval: scope ? 15_000 : false,
   });
 
   const analytics = data?.data ?? data ?? {};
@@ -894,9 +900,10 @@ function HousekeepingAnalytics() {
 }
 
 // ---- Lost & Found ----
-function LostAndFoundPanel() {
+function LostAndFoundPanel({ scope }: { scope?: string } = {}) {
   const { t } = useTranslation();
-  const { propertyId } = useProperty();
+  const { propertyId: currentProperty } = useProperty();
+  const propertyId = scope ?? currentProperty;
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -907,6 +914,7 @@ function LostAndFoundPanel() {
     queryFn: () =>
       api.get('/v1/lost-and-found', { params: { propertyId, status: statusFilter || undefined } }).then((r) => r.data),
     enabled: !!propertyId,
+    refetchInterval: scope ? 15_000 : false,
   });
 
   const items = data?.data ?? data ?? [];
@@ -993,9 +1001,10 @@ function LostAndFoundPanel() {
 }
 
 // ---- Service Requests ----
-function ServiceRequestsPanel() {
+function ServiceRequestsPanel({ scope }: { scope?: string } = {}) {
   const { t } = useTranslation();
-  const { propertyId } = useProperty();
+  const { propertyId: currentProperty } = useProperty();
+  const propertyId = scope ?? currentProperty;
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -1008,6 +1017,7 @@ function ServiceRequestsPanel() {
     queryFn: () =>
       api.get('/v1/service-requests', { params: { propertyId, status: statusFilter || undefined } }).then((r) => r.data),
     enabled: !!propertyId,
+    refetchInterval: scope ? 15_000 : false,
   });
 
   const units = useQuery({
@@ -1015,6 +1025,7 @@ function ServiceRequestsPanel() {
     queryFn: async (): Promise<{ id: string; number: string }[]> =>
       (await api.get('/v1/rooms', { params: { propertyId } })).data,
     enabled: !!propertyId,
+    refetchInterval: scope ? 15_000 : false,
   });
 
   const requests = data?.data ?? data ?? [];
@@ -1034,6 +1045,11 @@ function ServiceRequestsPanel() {
     onSuccess: async () => {
       await Promise.all(['service-requests', 'housekeeping'].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
     },
+  });
+
+  const resolveRequest = useMutation({
+    mutationFn: (id: string) => api.patch('/v1/service-requests/' + id, { status: 'done' }, { params: { propertyId } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['service-requests'] }),
   });
 
   if (!propertyId) {
@@ -1073,6 +1089,9 @@ function ServiceRequestsPanel() {
                 <td className="px-4 py-3 text-right">
                   {req.linkedTaskId && <Link className="text-xs text-telivity-teal underline"
                     to={'/housekeeping?' + new URLSearchParams({ propertyId, taskId: req.linkedTaskId })}>Open task</Link>}
+                  {req.type === 'maintenance' && ['open', 'in_progress'].includes(req.status) &&
+                    <button className="ml-2 min-h-11 text-xs font-medium text-telivity-teal underline"
+                      disabled={resolveRequest.isPending} onClick={() => resolveRequest.mutate(req.id)}>Mark resolved</button>}
                   {!req.linkedTaskId && req.roomId && req.status === 'open' && (
                     <button onClick={() => taskMutation.mutate(req.id)} disabled={taskMutation.isPending} className="text-xs text-telivity-teal font-medium hover:underline">
                       {t('housekeeping.serviceRequests.createTask')}
@@ -1117,15 +1136,39 @@ function ServiceRequestsPanel() {
   );
 }
 
+function PortfolioPanels({ Panel }: { Panel: ComponentType<{ scope?: string }> }) {
+  const { properties, propertiesLoading, propertiesError } = useProperty();
+  const [propertyFilter, setPropertyFilter] = useState('');
+  if (propertiesLoading) return <p role="status">Loading properties…</p>;
+  if (propertiesError) return <p role="alert">Properties could not be loaded.</p>;
+  const listed = propertyFilter ? properties.filter(property => property.id === propertyFilter) : properties;
+  return <section className="space-y-5">
+    <label className="block max-w-sm text-sm font-medium">Property
+      <select className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+        value={propertyFilter} onChange={event => setPropertyFilter(event.target.value)}>
+        <option value="">All properties</option>
+        {properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}
+      </select>
+    </label>
+    {listed.map(property => <section key={property.id} className="min-w-0 space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4"
+      aria-label={property.name}>
+      <h2 className="break-words text-lg font-semibold text-telivity-navy">{property.name}</h2>
+      <Panel scope={property.id} />
+    </section>)}
+    {!listed.length && <p>No properties available.</p>}
+  </section>;
+}
+
 // ---- Main Router ----
 export default function Housekeeping() {
   const { t } = useTranslation();
   const { isPortfolioMode } = useProperty();
-  const [tab, setTab] = useState<'dashboard' | 'tasks' | 'turnovers' | 'analytics' | 'lostFound' | 'serviceRequests'>('tasks');
+  const tabs = ['dashboard', 'tasks', 'turnovers', 'lostFound', 'serviceRequests', 'analytics'] as const;
   const { search } = useLocation();
-  const activeTab = new URLSearchParams(search).has('taskId') ? 'tasks' : tab;
-  const tabs = isPortfolioMode ? ['tasks', 'turnovers'] as const
-    : ['dashboard', 'tasks', 'turnovers', 'lostFound', 'serviceRequests', 'analytics'] as const;
+  const [, setSearchParams] = useSearchParams();
+  const params = new URLSearchParams(search);
+  const tab = tabs.find(item => item === params.get('tab'));
+  const activeTab = params.has('taskId') ? 'tasks' : tab ?? 'tasks';
 
   return (
     <div>
@@ -1138,7 +1181,13 @@ export default function Housekeeping() {
         {tabs.map((tabName) => (
           <button
             key={tabName}
-            onClick={() => setTab(tabName)}
+            aria-pressed={activeTab === tabName}
+            onClick={() => setSearchParams(previous => {
+              const next = new URLSearchParams(previous);
+              next.delete('taskId');
+              next.set('tab', tabName);
+              return next;
+            })}
             className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
               activeTab === tabName ? 'bg-telivity-teal text-white' : 'text-telivity-slate hover:bg-telivity-light-grey'
             }`}
@@ -1150,12 +1199,12 @@ export default function Housekeeping() {
         ))}
       </div>
 
-      {activeTab === 'dashboard' && !isPortfolioMode && <HousekeepingDashboard />}
+      {activeTab === 'dashboard' && (isPortfolioMode ? <PortfolioPanels key="dashboard" Panel={HousekeepingDashboard} /> : <HousekeepingDashboard />)}
       {activeTab === 'tasks' && (isPortfolioMode ? <PortfolioHousekeepingTasks /> : <TaskBoard />)}
       {activeTab === 'turnovers' && <Turnovers />}
-      {activeTab === 'lostFound' && !isPortfolioMode && <LostAndFoundPanel />}
-      {activeTab === 'serviceRequests' && !isPortfolioMode && <ServiceRequestsPanel />}
-      {activeTab === 'analytics' && !isPortfolioMode && <HousekeepingAnalytics />}
+      {activeTab === 'lostFound' && (isPortfolioMode ? <PortfolioPanels key="lostFound" Panel={LostAndFoundPanel} /> : <LostAndFoundPanel />)}
+      {activeTab === 'serviceRequests' && (isPortfolioMode ? <PortfolioPanels key="serviceRequests" Panel={ServiceRequestsPanel} /> : <ServiceRequestsPanel />)}
+      {activeTab === 'analytics' && (isPortfolioMode ? <PortfolioPanels key="analytics" Panel={HousekeepingAnalytics} /> : <HousekeepingAnalytics />)}
     </div>
   );
 }

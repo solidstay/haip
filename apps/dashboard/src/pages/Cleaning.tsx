@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ClipboardList, Clock, DoorOpen, LogOut, Package, Sparkles } from 'lucide-react';
+import { CalendarDays, ChevronDown, ClipboardList, Clock, DoorOpen, LogOut, Package, Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import Modal from '../components/ui/Modal';
@@ -104,7 +104,12 @@ function Job({ task }: { task: CleaningTask }) {
         <Clock size={15} aria-hidden="true" />Ready by {task.readyBy}
       </span>}
     </div>
-    {(started || done) && task.checklist.length > 0 && <fieldset className="mt-4 border-t border-gray-100 pt-4">
+    {(started || done) && task.checklist.length > 0 && <details key={done ? 'complete' : 'active'} open={!done} className="group mt-3 border-t border-gray-100">
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 py-2 text-sm font-semibold text-telivity-navy">
+        Checklist · {checked.filter(Boolean).length}/{task.checklist.length}
+        <ChevronDown size={16} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <fieldset className="pb-2">
       <legend className="sr-only">Cleaning checklist for {task.unit}</legend>
       {task.checklist.map((item, index) => <label key={index} className="flex min-h-11 items-center gap-3 text-sm text-telivity-navy">
         <input type="checkbox" className="h-5 w-5 shrink-0 rounded accent-telivity-teal" checked={checked[index] ?? false}
@@ -115,7 +120,8 @@ function Job({ task }: { task: CleaningTask }) {
           }} />
         {item.item}
       </label>)}
-    </fieldset>}
+      </fieldset>
+    </details>}
     <div className="mt-4 flex flex-wrap gap-2">
       {task.mayConfirmVacant && <button className={primary} onClick={() => show('vacant')}>Confirm vacant</button>}
       {canStart && <button className={primary} disabled={action.isPending} onClick={() => action.mutate('start')}>Start clean</button>}
@@ -153,7 +159,8 @@ function Job({ task }: { task: CleaningTask }) {
 }
 
 export default function Cleaning() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const firstName = user?.name?.trim().split(/\s+/)[0];
   const [tab, setTab] = useState<'tasks' | 'found'>('tasks');
   const [period, setPeriod] = useState<'today' | 'upcoming'>('today');
   const [property, setProperty] = useState('');
@@ -172,7 +179,10 @@ export default function Cleaning() {
   return <div className="min-h-screen bg-telivity-light-grey/40 text-telivity-navy">
     <header className="border-b border-gray-200 bg-white">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
-        <h1 className="flex items-center gap-2 text-xl font-bold"><Sparkles size={21} className="text-telivity-teal" aria-hidden="true" />Housekeeping</h1>
+        <div className="min-w-0">
+          <h1 className="flex items-center gap-2 text-xl font-bold"><Sparkles size={21} className="shrink-0 text-telivity-teal" aria-hidden="true" />Housekeeping</h1>
+          {firstName && <p className="mt-0.5 break-words text-sm text-telivity-slate">Hello, {firstName}</p>}
+        </div>
         <button className={secondary} onClick={logout}><LogOut size={15} aria-hidden="true" />Sign out</button>
       </div>
     </header>

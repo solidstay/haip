@@ -6,8 +6,8 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { eq, and, sql, desc, asc, inArray, gte, lt, lte, gt, ne, isNotNull } from 'drizzle-orm';
-import { housekeepingTasks, rooms, reservations, guests, properties, roomTypes, users, userRoles, rolePermissions } from '@telivityhaip/database';
+import { eq, and, sql, desc, asc, inArray, gte, lt, lte, gt, ne, isNotNull, or } from 'drizzle-orm';
+import { housekeepingTasks, rooms, reservations, guests, properties, roomTypes, users, userRoles, rolePermissions, serviceRequests } from '@telivityhaip/database';
 import { DRIZZLE } from '../../database/database.module';
 import { WebhookService, type WebhookPayload } from '../webhook/webhook.service';
 import { lockRoomInventory } from '../reservation/room-allocation';
@@ -28,6 +28,12 @@ import {
 type HousekeepingTask = typeof housekeepingTasks.$inferSelect;
 type TurnoverFields = Pick<Partial<HousekeepingTask>, 'reservationId' | 'turnoverSource' | 'readyBy' | 'vacantAt' | 'vacantBy'>;
 const PLANNED_STAY_STATUSES = ['confirmed', 'assigned', 'checked_in', 'stayover', 'due_out'] as const;
+
+function automaticInspectionDelay(settings?: { requireInspection?: unknown; autoInspectionDelayMinutes?: unknown } | null): number | null {
+  const delay = settings?.autoInspectionDelayMinutes;
+  return settings?.requireInspection !== false && typeof delay === 'number' && Number.isInteger(delay) && delay >= 1 && delay <= 1440
+    ? delay : null;
+}
 
 @Injectable()
 export class HousekeepingService {
@@ -457,6 +463,85 @@ export class HousekeepingService {
     }
 
     return updated;
+  }
+
+  async inspectionSettings(propertyId: string) {
+    const [property] = await this.db.select({ settings: properties.settings })
+      .from(properties).where(eq(properties.id, propertyId));
+    if (!property) throw new NotFoundException('Property not found.');
+    return { delayMinutes: automaticInspectionDelay(property.settings), inspectionRequired: property.settings?.requireInspection !== false };
+  }
+
+  async setInspectionSettings(propertyId: string, delayMinutes: number | null) {
+    const newSettings = delayMinutes === null
+      ? sql`coalesce(${properties.settings}, '{}'::jsonb) - 'autoInspectionDelayMinutes'`
+      : sql`jsonb_set(coalesce(${properties.settings}, '{}'::jsonb), '{autoInspectionDelayMinutes}', to_jsonb(${delayMinutes}::int))`;
+    const [property] = await this.db.update(properties).set({ settings: newSettings, updatedAt: new Date() })
+      .where(and(eq(properties.id, propertyId), delayMinutes === null ? undefined
+        : sql`(${properties.settings}->>'requireInspection') IS DISTINCT FROM 'false'`))
+      .returning({ settings: properties.settings });
+    if (!property) throw new ConflictException('Automatic inspection is available when the property requires inspection.');
+    return { delayMinutes: automaticInspectionDelay(property.settings), inspectionRequired: property.settings?.requireInspection !== false };
+  }
+
+  async autoInspectDueRooms(propertyId: string, now = new Date()) {
+    const { delayMinutes } = await this.inspectionSettings(propertyId);
+    if (delayMinutes === null) return 0;
+    const cutoff = new Date(now.getTime() - delayMinutes * 60_000);
+    const candidates: { id: string }[] = await this.db.selectDistinctOn([housekeepingTasks.roomId], {
+      id: housekeepingTasks.id,
+    }).from(housekeepingTasks).innerJoin(rooms, and(eq(rooms.id, housekeepingTasks.roomId),
+      eq(rooms.propertyId, propertyId), eq(rooms.status, 'clean'), eq(rooms.isActive, true)))
+      .where(and(eq(housekeepingTasks.propertyId, propertyId), eq(housekeepingTasks.status, 'completed'),
+        inArray(housekeepingTasks.type, ['checkout', 'inspection']), lte(housekeepingTasks.completedAt, cutoff)))
+      .orderBy(asc(housekeepingTasks.roomId), desc(housekeepingTasks.completedAt), desc(housekeepingTasks.id));
+    let passed = 0;
+    for (const { id } of candidates) {
+      try {
+        const updated = await this.withTurnoverTask(id, propertyId, async (tx, task) => {
+          const [property] = await tx.select({ settings: properties.settings })
+            .from(properties).where(and(eq(properties.id, propertyId), eq(properties.isActive, true))).for('share');
+          const delay = automaticInspectionDelay(property?.settings);
+          if (delay === null || task.status !== 'completed' || !task.completedAt || task.maintenanceRequired ||
+              task.completedAt.getTime() + delay * 60_000 > now.getTime()) return;
+          const room = await this.assertVacantUnit(tx, task);
+          if (room.status !== 'clean') return;
+
+          const [newerWork] = await tx.select({ id: housekeepingTasks.id }).from(housekeepingTasks).where(and(
+            eq(housekeepingTasks.propertyId, propertyId), eq(housekeepingTasks.roomId, task.roomId),
+            ne(housekeepingTasks.id, id), inArray(housekeepingTasks.type, ['checkout', 'inspection', 'maintenance']),
+            or(
+              and(inArray(housekeepingTasks.status, ['completed', 'inspected']), gt(housekeepingTasks.completedAt, task.completedAt)),
+              eq(housekeepingTasks.status, 'in_progress'),
+              and(eq(housekeepingTasks.type, 'maintenance'), inArray(housekeepingTasks.status, ['pending', 'assigned'])),
+            ),
+          )).limit(1);
+          if (newerWork) return;
+          const [issue] = await tx.select({ id: serviceRequests.id }).from(serviceRequests).where(and(
+            eq(serviceRequests.propertyId, propertyId), eq(serviceRequests.roomId, task.roomId),
+            eq(serviceRequests.type, 'maintenance'), inArray(serviceRequests.status, ['open', 'in_progress']),
+          )).limit(1);
+          if (issue) return;
+
+          const result = await this.claimTaskTransition(id, propertyId, ['completed'], {
+            status: 'inspected', inspectedAt: now, inspectedBy: null, autoInspected: true, updatedAt: now,
+          }, 'inspected', tx);
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'inspected', undefined, undefined, tx);
+          await this.roomStatusService.transitionStatus(task.roomId, propertyId, 'guest_ready', undefined, undefined, tx);
+          return result;
+        });
+        if (updated) {
+          await this.webhookService.emit('room.status_changed', 'room', updated.roomId,
+            { previousStatus: 'clean', newStatus: 'guest_ready' }, propertyId);
+          await this.webhookService.emit('housekeeping.task_updated', 'housekeeping_task', updated.id,
+            { status: 'inspected', method: 'automatic', roomId: updated.roomId }, propertyId);
+          passed++;
+        }
+      } catch (error) {
+        if (!(error instanceof ConflictException || error instanceof NotFoundException)) throw error;
+      }
+    }
+    return passed;
   }
 
   async inspectTask(taskId: string, propertyId: string, dto: InspectTaskDto) {

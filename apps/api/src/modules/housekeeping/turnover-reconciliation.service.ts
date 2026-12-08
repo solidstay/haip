@@ -29,6 +29,11 @@ export class TurnoverReconciliationService implements OnApplicationBootstrap, On
         .from(properties).where(eq(properties.isActive, true));
       for (const property of active) {
         try {
+          await this.housekeeping.autoInspectDueRooms(property.id);
+        } catch {
+          this.logger.warn('Could not run automatic inspections for property ' + property.id);
+        }
+        try {
           await this.housekeeping.syncUpcomingTurnovers(property.id);
         } catch {
           this.logger.warn('Could not reconcile turnovers for property ' + property.id);

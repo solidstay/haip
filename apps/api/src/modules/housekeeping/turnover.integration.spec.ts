@@ -155,4 +155,46 @@ describe.skipIf(!url)('turnovers in a disposable HAIP database', () => {
     expect(conversions.filter(result => result.status === 'fulfilled')).toHaveLength(1);
     expect((await taskRows()).filter(row => row.type === 'maintenance')).toHaveLength(1);
   });
+  async function completeToday() {
+    const task = await service.scheduleTurnover(propertyId, roomId, today, 'airbnb');
+    await service.assign(task.id, propertyId, { assignedTo: workerId });
+    await service.confirmVacant(task.id, propertyId, workerId, workerId);
+    await service.startTask(task.id, propertyId, workerId);
+    return service.completeTask(task.id, propertyId);
+  }
+
+  it('auto-inspects only after the configured delay and records one automatic pass under concurrency', async () => {
+    const finished = await completeToday();
+    const completion = finished.completedAt!.getTime();
+    expect(await service.autoInspectDueRooms(propertyId, new Date(completion + 10 * 60_000))).toBe(0);
+    await db.update(schema.properties).set({ settings: { requireInspection: true, lateCheckoutFee: 27 } })
+      .where(eq(schema.properties.id, propertyId));
+    await service.setInspectionSettings(propertyId, 5);
+    expect(await service.autoInspectDueRooms(propertyId, new Date(completion + 4 * 60_000))).toBe(0);
+    expect((await readRoom()).status).toBe('clean');
+    const due = new Date(completion + 5 * 60_000);
+    const outcomes = await Promise.all([service.autoInspectDueRooms(propertyId, due), service.autoInspectDueRooms(propertyId, due)]);
+    expect(outcomes[0]! + outcomes[1]!).toBe(1);
+    expect((await taskRows())[0]).toMatchObject({ status: 'inspected', autoInspected: true, inspectedAt: due, inspectedBy: null });
+    expect((await readRoom()).status).toBe('guest_ready');
+    const [property] = await db.select().from(schema.properties).where(eq(schema.properties.id, propertyId));
+    expect(property?.settings).toMatchObject({ lateCheckoutFee: 27, autoInspectionDelayMinutes: 5 });
+  });
+
+  it('keeps maintenance and occupied units from auto-passing, and the operator can turn the timer off', async () => {
+    const completed = await completeToday();
+    await service.setInspectionSettings(propertyId, 1);
+    const after = new Date(completed.completedAt!.getTime() + 60_000);
+    const issue = await requests.create({ propertyId, roomId, type: 'maintenance', title: 'Synthetic issue' });
+    expect(await service.autoInspectDueRooms(propertyId, after)).toBe(0);
+    await requests.update(issue.id, propertyId, { status: 'done' });
+    const inHouse = await stay({ status: 'checked_in' });
+    expect(await service.autoInspectDueRooms(propertyId, after)).toBe(0);
+    await db.update(schema.reservations).set({ status: 'checked_out' }).where(eq(schema.reservations.id, inHouse.id));
+    await service.setInspectionSettings(propertyId, null);
+    expect(await service.autoInspectDueRooms(propertyId, after)).toBe(0);
+    await service.setInspectionSettings(propertyId, 1);
+    expect(await service.autoInspectDueRooms(propertyId, after)).toBe(1);
+  });
+
 });

@@ -21,6 +21,7 @@ import { ListTasksDto } from './dto/list-tasks.dto';
 import { AssignTaskDto } from './dto/assign-task.dto';
 import { AutoAssignDto } from './dto/auto-assign.dto';
 import { CompleteTaskDto } from './dto/complete-task.dto';
+import { InspectionSettingsDto } from './dto/inspection-settings.dto';
 import { InspectTaskDto } from './dto/inspect-task.dto';
 
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator';
@@ -35,6 +36,20 @@ export class HousekeepingController {
     private readonly roomService: RoomService,
     private readonly permissions: PermissionsService,
   ) {}
+
+  @Get('/inspection-settings')
+  @RequirePermissions('housekeeping.manage')
+  @ApiOperation({ summary: 'Read the automatic inspection policy for a property' })
+  inspectionSettings(@Query('propertyId', ParseUUIDPipe) propertyId: string) {
+    return this.housekeepingService.inspectionSettings(propertyId);
+  }
+
+  @Patch('/inspection-settings')
+  @RequirePermissions('housekeeping.manage')
+  @ApiOperation({ summary: 'Set the automatic inspection delay or return to manual sign-off' })
+  setInspectionSettings(@Query('propertyId', ParseUUIDPipe) propertyId: string, @Body() dto: InspectionSettingsDto) {
+    return this.housekeepingService.setInspectionSettings(propertyId, dto.delayMinutes);
+  }
 
   @Get('/turnovers')
   @RequirePermissions('housekeeping.read')

@@ -10,7 +10,7 @@ import type { BookingRequestListItem } from '../components/booking-requests/type
 const PAGE_SIZE = 20;
 type ScopedRow = { id: string; propertyId: string };
 type ReservationRow = ScopedRow & { confirmationNumber: string | null; guestName?: string; guest?: { firstName: string; lastName: string }; arrivalDate: string; departureDate: string; status: string; totalAmount?: string; currencyCode?: string };
-type TaskRow = ScopedRow & { roomNumber?: string; type: string; status: string; priority: number; serviceDate: string };
+type TaskRow = ScopedRow & { roomNumber?: string; type: string; status: string; priority: number; autoInspected?: boolean; serviceDate: string };
 
 function PortfolioControls({ selected, onSelect, status, onStatus, statuses, date, onDate }: {
   selected: string; onSelect: (id: string) => void; status: string; onStatus: (value: string) => void;
@@ -124,6 +124,7 @@ export function PortfolioHousekeepingTasks() {
     queryFn: () => fetchPortfolioWindow<TaskRow>(ids, '/v1/housekeeping/tasks', { ...(status ? { status } : {}), ...(date ? { serviceDate: date } : {}) }, page, PAGE_SIZE,
       (a, b) => b.priority - a.priority || a.serviceDate.localeCompare(b.serviceDate) || a.id.localeCompare(b.id)),
     enabled: ids.length > 0,
+    refetchInterval: 12_000,
   });
   const rows = query.isError ? [] : query.data?.rows ?? [];
   return <section aria-labelledby="portfolio-housekeeping-title">
@@ -132,7 +133,7 @@ export function PortfolioHousekeepingTasks() {
     <PortfolioControls selected={selected} onSelect={value => { setSelected(value); setPage(1); }} status={status} onStatus={value => { setStatus(value); setPage(1); }} statuses={['pending', 'assigned', 'in_progress', 'completed', 'inspected', 'skipped']} date={date} onDate={value => { setDate(value); setPage(1); }} />
     <LoadState loading={query.isPending && ids.length > 0} error={query.isError} empty={ids.length === 0 || (!query.isPending && !query.isError && !rows.length)} retry={() => { void query.refetch(); }} />
     {rows.length > 0 && <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[680px] text-sm"><thead><tr className="border-b bg-gray-50 text-left"><th className="p-3">Property</th><th className="p-3">Room</th><th className="p-3">Task</th><th className="p-3">Service date</th><th className="p-3">Priority</th><th className="p-3">Status</th></tr></thead><tbody>
-      {rows.map(row => <tr key={`${row.propertyId}:${row.id}`} className="border-b last:border-0"><td className="p-3"><Link className="font-medium text-telivity-teal underline-offset-2 hover:underline" to={`/housekeeping?propertyId=${encodeURIComponent(row.propertyId)}&taskId=${encodeURIComponent(row.id)}`}><PropertyName id={row.propertyId} /></Link></td><td className="p-3">{row.roomNumber ?? '—'}</td><td className="p-3">{row.type.replaceAll('_', ' ')}</td><td className="p-3">{row.serviceDate.slice(0, 10)}</td><td className="p-3">{row.priority}</td><td className="p-3">{row.status.replaceAll('_', ' ')}</td></tr>)}
+      {rows.map(row => <tr key={`${row.propertyId}:${row.id}`} className="border-b last:border-0"><td className="p-3"><Link className="font-medium text-telivity-teal underline-offset-2 hover:underline" to={`/housekeeping?propertyId=${encodeURIComponent(row.propertyId)}&taskId=${encodeURIComponent(row.id)}`}><PropertyName id={row.propertyId} /></Link></td><td className="p-3">{row.roomNumber ?? '—'}</td><td className="p-3">{row.type.replaceAll('_', ' ')}</td><td className="p-3">{row.serviceDate.slice(0, 10)}</td><td className="p-3">{row.priority}</td><td className="p-3">{row.autoInspected ? 'Automatically passed' : row.status === 'completed' ? 'Awaiting inspection' : row.status.replaceAll('_', ' ')}</td></tr>)}
     </tbody></table></div>}
     <PageControls page={page} total={query.isError ? 0 : query.data?.total ?? 0} onPage={setPage} />
   </section>;

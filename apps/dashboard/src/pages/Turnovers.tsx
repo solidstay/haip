@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useProperty } from '../context/PropertyContext';
 import Modal from '../components/ui/Modal';
+import InspectionSettings from './InspectionSettings';
 
 interface Turnover {
   id: string;
@@ -20,6 +21,7 @@ interface Turnover {
   vacantAt: string | null;
   reservationId: string | null;
   turnoverSource: string | null;
+  autoInspected?: boolean;
 }
 
 type Unit = { id: string; number: string; isActive: boolean };
@@ -31,6 +33,18 @@ const label = (date: string) => new Intl.DateTimeFormat(undefined, { weekday: 's
 const sources: Record<string, string> = { reservation: 'HAIP reservation', 'booking.com': 'Booking.com', airbnb: 'Airbnb', other: 'Other channel' };
 const terminal: Record<string, string> = { in_progress: 'In progress', completed: 'Awaiting inspection', inspected: 'Complete', skipped: 'Skipped' };
 
+function turnoverStatus(task: Turnover) {
+  if (task.autoInspected) return 'Automatically passed';
+  return terminal[task.status] ?? (task.vacantAt || !task.turnoverSource ? 'Ready to clean' : 'Waiting for departure');
+}
+
+const turnoverQuery = (propertyId: string, date: string) => ({
+  queryKey: ['housekeeping', 'turnovers', propertyId, date],
+  queryFn: async (): Promise<{ start: string; today: string; tasks: Turnover[] }> =>
+    (await api.get('/v1/housekeeping/turnovers', { params: { propertyId, date: date || undefined }, skipErrorToast: true })).data,
+  refetchInterval: 12_000,
+});
+
 function PropertyTurnovers({ propertyId }: { propertyId: string }) {
   const client = useQueryClient();
   const [date, setDate] = useState('');
@@ -38,12 +52,7 @@ function PropertyTurnovers({ propertyId }: { propertyId: string }) {
   const [release, setRelease] = useState<Turnover>();
   const [assigned, setAssigned] = useState<Record<string, string>>({});
   const params = { propertyId };
-  const planner = useQuery({
-    queryKey: ['housekeeping', 'turnovers', propertyId, date],
-    queryFn: async (): Promise<{ start: string; today: string; tasks: Turnover[] }> =>
-      (await api.get('/v1/housekeeping/turnovers', { params: { ...params, date: date || undefined } })).data,
-    refetchInterval: 12_000,
-  });
+  const planner = useQuery(turnoverQuery(propertyId, date));
   const units = useQuery({
     queryKey: ['rooms', 'turnover-units', propertyId],
     queryFn: async (): Promise<Unit[]> => (await api.get('/v1/rooms', { params })).data,
@@ -93,6 +102,7 @@ function PropertyTurnovers({ propertyId }: { propertyId: string }) {
         <input type="date" className={field + ' mt-1 block'} value={date || planner.data?.start || ''}
           onChange={event => setDate(event.target.value)} />
       </label>
+      <InspectionSettings propertyId={propertyId} />
       {canManage && <>
         <button className={button} disabled={action.isPending}
           onClick={() => action.mutate({ type: 'sync' })}>Sync reservations</button>
@@ -108,7 +118,7 @@ function PropertyTurnovers({ propertyId }: { propertyId: string }) {
     {planner.isSuccess && !sorted.length && <p className="rounded-xl border border-gray-200 bg-white p-5 text-sm">No turnovers scheduled for this week.</p>}
     <ul className="space-y-3">
       {sorted.map(task => {
-        const status = terminal[task.status] ?? (task.vacantAt || !task.turnoverSource ? 'Ready to clean' : 'Waiting for departure');
+        const status = turnoverStatus(task);
         const pending = ['pending', 'assigned'].includes(task.status);
         return <li key={task.id} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -185,17 +195,67 @@ function PropertyTurnovers({ propertyId }: { propertyId: string }) {
   </section>;
 }
 
+function PortfolioTurnovers({ properties }: { properties: { id: string; name: string }[] }) {
+  const [date, setDate] = useState('');
+  const queries = useQueries({ queries: properties.map(property => turnoverQuery(property.id, date)) });
+  const failed = properties.filter((_property, index) => queries[index]?.isError);
+  const rows = properties.flatMap((property, index) =>
+    (queries[index]?.isError ? [] : queries[index]?.data?.tasks ?? []).map(task => ({ ...task, property })))
+    .sort((a, b) => a.date.localeCompare(b.date) || Number(b.sameDay) - Number(a.sameDay) ||
+      (a.readyBy ?? '99:99').localeCompare(b.readyBy ?? '99:99') || a.property.name.localeCompare(b.property.name));
+  const pending = queries.some(query => query.isPending);
+  const sampleStart = queries.find(query => query.data)?.data?.start;
+  return <section className="space-y-4" aria-label="All property turnovers">
+    <label className="block max-w-sm text-sm font-medium">Week starting
+      <input type="date" className={field + ' mt-1'} value={date || sampleStart || ''} onChange={event => setDate(event.target.value)} />
+    </label>
+    {pending && <p role="status">Loading property turnovers…</p>}
+    {failed.length > 0 && <div role="alert" className="rounded-lg border border-red-200 bg-white p-3 text-sm">
+      Could not load {failed.map(property => property.name).join(', ')}.
+      <button className={secondaryRetry} onClick={() => queries.filter(query => query.isError).forEach(query => void query.refetch())}>Retry</button>
+    </div>}
+    {!pending && !failed.length && !rows.length && <p className="rounded-xl border border-gray-200 bg-white p-5 text-sm">No turnovers scheduled for this week.</p>}
+    <ul className="space-y-2.5">
+      {rows.map(task => <li key={task.id} className="space-y-1.5 rounded-xl border border-gray-200 bg-white p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="break-words text-sm text-telivity-slate">{task.property.name}</p>
+            <h2 className="break-words text-lg font-semibold text-telivity-navy">{task.roomNumber}</h2>
+          </div>
+          <span className="rounded-lg bg-telivity-teal/10 px-2.5 py-1 text-xs font-semibold text-telivity-dark-teal">{turnoverStatus(task)}</span>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-telivity-slate">
+          <span>{label(task.scheduledDeparture)} departure</span>
+          {task.date !== task.scheduledDeparture && <span>Clean {label(task.date)}</span>}
+          {task.nextArrival && <span>Next arrival {label(task.nextArrival)}</span>}
+          {task.readyBy && <strong className="text-telivity-navy">Ready by {task.readyBy}</strong>}
+          <span>{sources[task.turnoverSource ?? ''] ?? 'Room status'}</span>
+          <span>{task.assigneeName ?? 'Unassigned'}</span>
+        </div>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Link className={button} to={'/housekeeping?' + new URLSearchParams({ propertyId: task.property.id, taskId: task.id })}>Open task</Link>
+          <Link className={button} to={'/housekeeping?' + new URLSearchParams({ propertyId: task.property.id, tab: 'turnovers' })}>Manage property</Link>
+        </div>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+const secondaryRetry = 'ml-2 min-h-11 font-medium text-telivity-teal underline';
+
 export default function Turnovers() {
-  const { propertyId, properties, isPortfolioMode } = useProperty();
+  const { propertyId, properties, isPortfolioMode, propertiesLoading, propertiesError } = useProperty();
   const [selected, setSelected] = useState('');
-  const active = isPortfolioMode ? selected || properties[0]?.id : propertyId;
+  const active = isPortfolioMode ? selected : propertyId;
   return <div className="space-y-4">
     {isPortfolioMode && <label className="block max-w-sm text-sm font-medium">Property
       <select className={field + ' mt-1'} value={active ?? ''} onChange={event => setSelected(event.target.value)}>
-        <option value="">Choose property</option>
+        <option value="">All properties</option>
         {properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}
       </select>
     </label>}
-    {active ? <PropertyTurnovers key={active} propertyId={active} /> : <p role="status">Choose a property to see its turnovers.</p>}
+    {propertiesLoading ? <p role="status">Loading properties…</p> : propertiesError ? <p role="alert">Properties could not be loaded.</p>
+      : active ? <PropertyTurnovers key={active} propertyId={active} />
+        : <PortfolioTurnovers properties={properties} />}
   </div>;
 }
