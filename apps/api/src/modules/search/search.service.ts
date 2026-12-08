@@ -146,7 +146,7 @@ export class SearchService {
       propertyId,
       title: r.confirmationNumber,
       subtitle: `${r.guestFirst} ${r.guestLast} · ${r.arrivalDate} → ${r.departureDate}`,
-      href: `/reservations/calendar?propertyId=${propertyId}&highlight=${r.id}`,
+      href: `/reservations?propertyId=${propertyId}&reservationId=${r.id}`,
     }));
   }
 
@@ -212,7 +212,7 @@ export class SearchService {
       propertyId,
       title: `Room ${r.number}`,
       subtitle: r.status.replace(/_/g, ' '),
-      href: `/rooms?propertyId=${propertyId}&highlight=${r.id}`,
+      href: `/rooms/${r.id}?propertyId=${propertyId}`,
     }));
   }
 

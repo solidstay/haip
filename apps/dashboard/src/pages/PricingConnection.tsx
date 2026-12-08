@@ -29,9 +29,9 @@ interface Preview {
 interface Plan { id: string; name: string; roomTypeId: string; type: string; isActive: boolean; channelCodes?: string[]; currencyCode?: string; importSource?: string }
 interface Target { ratePlanId: string; roomTypeId: string; propertyId: string; label: string; occupied: boolean }
 
-export function usePricingAccess() {
+export function usePricingAccess(enabled = true) {
   const { hasRole } = useAuth();
-  return useQuery({ queryKey: ['pricing-connection-access'], enabled: hasRole('admin'), retry: false, staleTime: 60_000,
+  return useQuery({ queryKey: ['pricing-connection-access'], enabled: enabled && hasRole('admin'), retry: false, staleTime: 60_000,
     queryFn: async () => unpack(await api.get(base + '/access', quiet)) as {available: boolean; provider?: string} });
 }
 

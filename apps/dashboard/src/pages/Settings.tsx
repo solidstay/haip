@@ -1,11 +1,11 @@
-import PricingConnection, { usePricingAccess } from './PricingConnection';
+import PricingConnection from './PricingConnection';
 import { Link, useLocation, useSearchParams, Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Settings as SettingsIcon } from 'lucide-react';
 import { api } from '../lib/api';
 import { useProperty } from '../context/PropertyContext';
 import { useAuth } from '../context/AuthContext';
-import { useDashboardFeatures } from '../context/DashboardFeaturesContext';
+import { useSettingsNavigation } from '../lib/settings-navigation';
 import UserSettings from '../components/admin/UserSettings';
 import RolesSettings from '../components/admin/RolesSettings';
 import BookingEngineSettings from '../components/admin/BookingEngineSettings';
@@ -17,19 +17,12 @@ const SECTIONS: Section[] = ['users', 'roles', 'webhooks', 'booking-engine'];
 export default function Settings() {
   const { t } = useTranslation();
   const { propertyId, properties, propertiesLoading, propertiesError } = useProperty();
-  const { hasRole, hasPermission } = useAuth();
-  const { showLink } = useDashboardFeatures();
-  const pricing = usePricingAccess();
+  const { hasRole } = useAuth();
+  const { general, perProperty, canManageRoles, canManageUsers, canManageProperty, pricing, scoped } = useSettingsNavigation();
   const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const pathSection = pathname.split('/')[2];
   const legacySection = searchParams.get('tab');
-  const scope = propertyId ?? 'portfolio';
-  const scoped = (path: string) => `${path}?propertyId=${encodeURIComponent(scope)}`;
-  const canManageRoles = hasRole('admin') || hasPermission('admin.roles.manage');
-  const canManageUsers = hasRole('admin') || hasPermission('admin.users.manage');
-  const canManageProperty = hasRole('admin') || hasPermission('settings.manage');
-
   if (pathSection === 'integrations') {
     if (pricing.isPending && hasRole('admin')) return <p role="status">Loading integrations…</p>;
     if (!pricing.data?.available) return <p role="alert">Pricing settings are unavailable for this account.</p>;
@@ -41,19 +34,6 @@ export default function Settings() {
   if (!pathSection && legacySection === 'property') return <Navigate to={scoped('/properties')} replace />;
   if (!pathSection && SECTIONS.includes(legacySection as Section)) return <Navigate to={scoped(`/settings/${legacySection}`)} replace />;
   if (!pathSection) {
-    const general = [
-      pricing.data?.available && {title: 'Integrations', description: 'Manage pricing connections across properties.', to: scoped('/settings/integrations')},
-      hasRole('admin') && { title: t('settings.staffAccess'), description: t('settings.staffAccessDescription'), to: scoped('/admin/staff') },
-      canManageRoles && { title: t('settings.tabs.roles'), description: t('settings.rolesDescription'), to: scoped('/settings/roles') },
-      hasRole('admin') && { title: t('adminFeatures.title'), description: t('settings.featureControlsDescription'), to: scoped('/admin/features') },
-    ].filter(Boolean) as { title: string; description: string; to: string }[];
-    const perProperty = [
-      canManageProperty && { title: t('settings.tabs.bookingEngine'), description: t('settings.bookingEngineDescription'), to: scoped('/settings/booking-engine') },
-      !hasRole('admin') && canManageUsers && { title: t('settings.propertyUsers'), description: t('settings.propertyUsersDescription'), to: scoped('/settings/users') },
-      canManageProperty && showLink('/settings/webhooks') && { title: t('settings.tabs.webhooks'), description: t('settings.webhooksDescription'), to: scoped('/settings/webhooks') },
-      canManageProperty && showLink('/integrations') && { title: pricing.data?.available ? 'Property integrations' : t('nav.integrations'), description: t('settings.integrationsDescription'), to: scoped('/integrations') },
-      canManageProperty && showLink('/import') && { title: t('nav.import'), description: t('settings.importDescription'), to: scoped('/import') },
-    ].filter(Boolean) as { title: string; description: string; to: string }[];
     return <section>
       <div className="mb-6 flex items-start gap-3"><SettingsIcon size={24} className="mt-0.5 text-telivity-teal" aria-hidden="true" /><div><h1 className="text-2xl font-semibold text-telivity-navy">{t('settings.title')}</h1><p className="mt-1 text-sm text-telivity-slate">{t('settings.homeIntro')}</p></div></div>
       {general.length > 0 && <SettingsGroup title={t('settings.generalSettings')} items={general} />}

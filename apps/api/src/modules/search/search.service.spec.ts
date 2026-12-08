@@ -26,6 +26,20 @@ describe('SearchService', () => {
     expect(db.select).toHaveBeenCalled();
   });
 
+  it.each([
+    ['reservation', { id: 'r1', confirmationNumber: 'REF123' }, '/reservations?propertyId=p1&reservationId=r1'],
+    ['room', { id: 'r2', number: '101', status: 'clean' }, '/rooms/r2?propertyId=p1'],
+  ])('links %s results directly to their dashboard details', async (type, row, href) => {
+    db.select.mockReturnValue({
+      from: vi.fn().mockReturnThis(),
+      innerJoin: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue([row]),
+    });
+
+    expect(await service.search('p1', '123', type)).toMatchObject([{ type, href }]);
+  });
+
   it('fans out portfolio search across property ids', async () => {
     const spy = vi.spyOn(service, 'search').mockResolvedValue([
       {
