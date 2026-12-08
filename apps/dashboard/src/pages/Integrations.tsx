@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plug, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { useProperty } from '../context/PropertyContext';
 import { useToast } from '../components/ui/Toast';
 import StatusBadge from '../components/ui/StatusBadge';
@@ -213,6 +214,7 @@ function RedsysCredentialsForm({
 }
 
 export default function Integrations() {
+  const { hasPermission } = useAuth();
   const { t } = useTranslation();
   const { propertyId } = useProperty();
   const queryClient = useQueryClient();
@@ -284,6 +286,8 @@ export default function Integrations() {
           {t('integrations.refresh')}
         </button>
       </div>
+
+      {propertyId && hasPermission('rateplans.read') && <a className="inline-flex text-sm font-medium text-telivity-teal underline" href={`/rate-plans?propertyId=${encodeURIComponent(propertyId)}`}>View pricing connections in Rate plans</a>}
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm text-gray-600" htmlFor="integration-category">

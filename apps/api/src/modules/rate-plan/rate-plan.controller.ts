@@ -72,6 +72,14 @@ export class RatePlanController {
     return this.ratePlanService.findById(id, propertyId);
   }
 
+  @Get(':id/nightly-calendar')
+  @RequirePermissions('rateplans.read')
+  @ApiOperation({ summary: 'Nightly room prices and stay rules for up to 31 days' })
+  nightlyCalendar(@Param('id', ParseUUIDPipe) id: string, @Query('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query('from') from: string, @Query('to') to: string) {
+    return this.ratePlanService.nightlyCalendar(id, propertyId, from, to);
+  }
+
   @Get(':id/effective-rate')
   @RequirePermissions('rateplans.read')
   @ApiOperation({

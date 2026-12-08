@@ -21,6 +21,16 @@ function setup(rows: any[] = [], extra = {}) {
 }
 
 describe('Dated and guest-count rates', () => {
+  it('shows the same dated override used for guest rates and falls back outside the managed window', async () => {
+    const { service, where } = setup([{ rateOverride: '69.00', startDate: '2027-01-10', endDate: '2027-01-10', minLos: 2, importSource: 'feed' }]);
+    const calendar = await service.nightlyCalendar(plan.id, plan.propertyId, '2027-01-10', '2027-01-11');
+    expect(calendar.days.map(n => [n.date,n.price])).toEqual([['2027-01-10',69],['2027-01-11',100]]);
+    expect(calendar.days[0]!.rules[0]).toMatchObject({ minLos: 2, imported: true });
+    expect(where).toHaveBeenCalledTimes(1);
+    expect(await validate(plainToInstance(EffectiveRateQueryDto, { nights: '3' }))).toHaveLength(0);
+    await expect(service.nightlyCalendar(plan.id, plan.propertyId, '2027-02-31', '2027-03-10')).rejects.toThrow();
+    await expect(service.nightlyCalendar(plan.id, plan.propertyId, '2027-01-01', '2027-03-10')).rejects.toThrow();
+  });
   it('uses the covered absolute amount before applying the highest guest tier', async () => {
     const { service, where } = setup([{ rateOverride: '160.00' }], { guestCountAdjustments: tiers });
     const result = await service.calculateDerivedRate(plan.id, plan.propertyId, { stayDate: '2027-02-01', guests: 4 });

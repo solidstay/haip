@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsDateString, IsInt, IsNumber, IsOptional, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsDateString, IsInt, IsNumber, IsOptional, IsUUID, IsUrl, IsString, MaxLength, Matches, Max, Min, ValidateNested } from 'class-validator';
 
 export class CalendarNightDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
@@ -38,6 +38,18 @@ export class ImportCalendarDto {
   @IsArray() @ArrayNotEmpty() @ArrayMaxSize(366)
   @ValidateNested({ each: true }) @Type(() => CalendarNightDto)
   nights!: CalendarNightDto[];
+
+  @IsOptional() @IsString() @MaxLength(100)
+  providerName?: string;
+
+  @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true, disallow_auth: true }) @MaxLength(2048)
+  providerUrl?: string;
+
+  @IsOptional() @IsString() @MaxLength(300)
+  listingName?: string;
+
+  @IsOptional() @IsInt() @Min(1) @Max(10080)
+  intervalMinutes?: number;
 
   @IsOptional() @IsBoolean()
   preview?: boolean;

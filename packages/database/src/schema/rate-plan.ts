@@ -89,6 +89,16 @@ export const ratePlans = pgTable('rate_plans', {
   importSource: varchar('import_source', { length: 160 }),
   importRevision: timestamp('import_revision', { withTimezone: true }),
 
+  importStatus: jsonb('import_status').$type<{
+    checkedAt: string;
+    from: string;
+    through: string;
+    providerName?: string;
+    providerUrl?: string;
+    listingName?: string;
+    intervalMinutes?: number;
+  }>(),
+
   // Metadata
   sortOrder: integer('sort_order').notNull().default(0),
 

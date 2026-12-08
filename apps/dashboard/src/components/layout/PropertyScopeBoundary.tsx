@@ -9,7 +9,7 @@ import { useProperty } from '../../context/PropertyContext';
  * A portfolio is a UI selection, never an API tenant identifier. */
 export function supportsPortfolio(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
-  return path === '/' || path === '/reservations' || path === '/booking-requests' || path === '/housekeeping' || path === '/reports' || path.startsWith('/reports/')
+  return path === '/rate-plans' || /^\/rate-plans\/[a-f0-9-]{36}$/i.test(path) || path === '/' || path === '/reservations' || path === '/booking-requests' || path === '/housekeeping' || path === '/reports' || path.startsWith('/reports/')
     || path === '/calendar-sync' || path === '/channels' || path === '/channels/ical' || path === '/guests' || /^\/guests\/[^/]+$/.test(path)
     || path === '/settings' || path.startsWith('/settings/');
 }

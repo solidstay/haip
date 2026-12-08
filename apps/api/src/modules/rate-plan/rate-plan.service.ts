@@ -373,6 +373,33 @@ export class RatePlanService {
     };
   }
 
+  async nightlyCalendar(id: string, propertyId: string, from: string, to: string) {
+    const validDay = (day: string) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+    const count = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+    if (!validDay(from) || !validDay(to) || count < 1 || count > 31) {
+      throw new BadRequestException('Select a period of 1 to 31 nights');
+    }
+    const plan = await this.findById(id, propertyId);
+    const rows = await this.db.select().from(rateRestrictions).where(and(
+      eq(rateRestrictions.propertyId, propertyId), eq(rateRestrictions.ratePlanId, id),
+      lte(rateRestrictions.startDate, to), gte(rateRestrictions.endDate, from),
+    ));
+    const simple = plan.type !== 'derived' && !plan.occupancyBands?.length && !plan.losAdjustments?.length && !plan.guestCountAdjustments?.length;
+    const days = [];
+    for (let i = 0; i < count; i++) {
+      const date = this.addDaysIso(from, i);
+      const rules = rows.filter((r: typeof rateRestrictions.$inferSelect) => r.startDate <= date && date <= r.endDate);
+      const price = simple ? this.pickDatedAmount(rules, Number(plan.baseAmount))
+        : (await this.calculateDerivedRate(id, propertyId, { stayDate: date, nights: 1, guests: 1 })).effectiveRate;
+      days.push({ date, price, rules: rules.map((r: typeof rateRestrictions.$inferSelect) => ({
+        minLos: r.minLos, maxLos: r.maxLos, isClosed: r.isClosed,
+        closedToArrival: r.closedToArrival, closedToDeparture: r.closedToDeparture, imported: !!r.importSource,
+      })) });
+    }
+    return { currency: plan.currencyCode, days };
+  }
+
   /** Absolute dated prices also govern direct quotes, not only channel ARI. */
   private async datedBaseAmount(
     ratePlanId: string, propertyId: string, fallback: number,
@@ -385,6 +412,10 @@ export class RatePlanService {
       lte(rateRestrictions.startDate, stayDate),
       gte(rateRestrictions.endDate, stayDate),
     ));
+    return this.pickDatedAmount(rows, fallback);
+  }
+
+  private pickDatedAmount(rows: { rateOverride: string | null }[], fallback: number): number {
     const amounts = [...new Set<number>(rows
       .filter((r: any) => r.rateOverride != null)
       .map((r: any) => Number(r.rateOverride)))];

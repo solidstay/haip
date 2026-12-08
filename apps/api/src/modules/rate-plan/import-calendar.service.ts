@@ -60,7 +60,17 @@ export class ImportCalendarService {
       const { write, remove, from, to } = compareCalendar(plan, rows, dto);
       const summary = { from, to, written: write.length, removed: remove.length };
       if (dto.preview) return { ...summary, changedDates: write, removedDates: remove.map(r => r.startDate) };
-      if (!remove.length && !write.length && plan.importRevision?.getTime() === Date.parse(dto.refreshedAt)) return summary;
+      const status = {
+        providerUrl: dto.providerUrl ?? plan.importStatus?.providerUrl,
+        providerName: dto.providerName ?? plan.importStatus?.providerName,
+        listingName: dto.listingName ?? plan.importStatus?.listingName,
+        intervalMinutes: dto.intervalMinutes ?? plan.importStatus?.intervalMinutes,
+        checkedAt: new Date().toISOString(), from, through: to,
+      };
+      if (!remove.length && !write.length && plan.importRevision?.getTime() === Date.parse(dto.refreshedAt)) {
+        await tx.update(ratePlans).set({ importStatus: status }).where(identity);
+        return summary;
+      }
       if (remove.length) {
         await tx.delete(rateRestrictions).where(and(scope, eq(rateRestrictions.importSource, dto.source),
           inArray(rateRestrictions.id, remove.map(r => r.id))));
@@ -72,7 +82,7 @@ export class ImportCalendarService {
           closedToDeparture: n.closedToDeparture,
         })));
       }
-      await tx.update(ratePlans).set({ importSource: dto.source, importRevision: new Date(dto.refreshedAt) }).where(identity);
+      await tx.update(ratePlans).set({ importSource: dto.source, importRevision: new Date(dto.refreshedAt), importStatus: status }).where(identity);
       await tx.insert(auditLogs).values({ propertyId, entityType: 'rate_plan', entityId: ratePlanId,
         action: 'rate_calendar.imported', previousValue: remove, newValue: { actor, source: dto.source, refreshedAt: dto.refreshedAt, ...summary, nights: write } });
       return summary;
@@ -87,7 +97,7 @@ export class ImportCalendarService {
       if (plan.importSource !== source) throw new ConflictException('Import source does not match');
       const removed = await tx.delete(rateRestrictions).where(and(eq(rateRestrictions.propertyId, propertyId),
         eq(rateRestrictions.ratePlanId, ratePlanId), eq(rateRestrictions.importSource, source))).returning();
-      await tx.update(ratePlans).set({ importSource: null, importRevision: null }).where(identity);
+      await tx.update(ratePlans).set({ importSource: null, importRevision: null, importStatus: null }).where(identity);
       await tx.insert(auditLogs).values({ propertyId, entityType: 'rate_plan', entityId: ratePlanId,
         action: 'rate_calendar.released', previousValue: removed, newValue: { actor, source } });
       return { removed: removed.length };

@@ -14,6 +14,7 @@ export class EffectiveRateQueryDto {
 
   @ApiPropertyOptional({ description: 'Length of stay in nights (alternative to checkIn/checkOut)' })
   @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   nights?: number;
