@@ -1,3 +1,5 @@
+import { useAuth } from '../../context/AuthContext';
+import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useProperty } from '../../context/PropertyContext';
@@ -7,6 +9,8 @@ type Crumb = { label: string; href?: string };
 
 /** Show only routes whose parent page actually opens the current page. */
 export default function PageBreadcrumbs() {
+  const { hasRole } = useAuth();
+  const { t } = useTranslation();
   const { pathname } = useLocation();
   const { propertyId, properties } = useProperty();
   const parts = pathname.split('/').filter(Boolean);
@@ -24,13 +28,20 @@ export default function PageBreadcrumbs() {
         { label: property?.name ?? 'Add property' },
       ];
     }
+  } else if (pathname === '/admin/staff' || pathname === '/admin/features') {
+    trail = [{ label: t('settings.title'), href: scoped('/settings') },
+      { label: pathname === '/admin/staff' ? t('settings.staffAccess') : t('adminFeatures.title') }];
+  } else if (parts[0] === 'admin' && parts[1] === 'website' && ['pages', 'legal'].includes(parts[2])) {
+    trail = [{ label: t('settings.title'), href: scoped('/settings') }, { label: t('adminFeatures.title'), href: scoped('/admin/features') },
+      { label: parts[2] === 'pages' ? t('websitePages.title', {defaultValue: 'Website pages'}) : t('legalNotices.title', {defaultValue: 'Legal notices'}) }];
   } else if (parts[0] === 'settings' && parts[1] === 'integrations') {
     trail = [{label:'Settings', href:scoped('/settings')}, {label:'Integrations', ...(parts[2] ? {href:scoped('/settings/integrations')} : {})}];
     if (parts[2] === 'pricing') trail.push({label:'Pricing connection'});
   } else if (parts[0] === 'settings' && parts.length === 2 && ['roles', 'users', 'booking-engine'].includes(parts[1])) {
-    const labels: Record<string, string> = { roles: 'Roles', users: 'Property users', 'booking-engine': 'Booking engine' };
+    const labels: Record<string, string> = { roles: 'Roles', users: t('settings.propertyUsers'), 'booking-engine': 'Booking engine' };
     trail = [
       { label: 'Settings', href: scoped('/settings') },
+      ...(parts[1] === 'users' && hasRole('admin') ? [{ label: t('settings.staffAccess'), href: scoped('/admin/staff') }] : []),
       { label: labels[parts[1]] },
     ];
   } else if (parts[0] === 'rooms' && parts[1] === 'types' && parts.length === 3) {

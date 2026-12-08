@@ -43,14 +43,13 @@ export default function Settings() {
   if (!pathSection) {
     const general = [
       pricing.data?.available && {title: 'Integrations', description: 'Manage pricing connections across properties.', to: scoped('/settings/integrations')},
-      hasRole('admin') && { title: t('settings.staffAccess'), description: t('settings.staffAccessDescription'), to: '/admin/staff' },
+      hasRole('admin') && { title: t('settings.staffAccess'), description: t('settings.staffAccessDescription'), to: scoped('/admin/staff') },
       canManageRoles && { title: t('settings.tabs.roles'), description: t('settings.rolesDescription'), to: scoped('/settings/roles') },
-      hasRole('admin') && { title: t('adminFeatures.title'), description: t('settings.featureControlsDescription'), to: '/admin/features' },
+      hasRole('admin') && { title: t('adminFeatures.title'), description: t('settings.featureControlsDescription'), to: scoped('/admin/features') },
     ].filter(Boolean) as { title: string; description: string; to: string }[];
     const perProperty = [
-      canManageProperty && { title: t('settings.propertyDetails'), description: t('settings.propertyDetailsDescription'), to: scoped('/properties') },
       canManageProperty && { title: t('settings.tabs.bookingEngine'), description: t('settings.bookingEngineDescription'), to: scoped('/settings/booking-engine') },
-      canManageUsers && { title: t('settings.propertyUsers'), description: t('settings.propertyUsersDescription'), to: scoped('/settings/users') },
+      !hasRole('admin') && canManageUsers && { title: t('settings.propertyUsers'), description: t('settings.propertyUsersDescription'), to: scoped('/settings/users') },
       canManageProperty && showLink('/settings/webhooks') && { title: t('settings.tabs.webhooks'), description: t('settings.webhooksDescription'), to: scoped('/settings/webhooks') },
       canManageProperty && showLink('/integrations') && { title: pricing.data?.available ? 'Property integrations' : t('nav.integrations'), description: t('settings.integrationsDescription'), to: scoped('/integrations') },
       canManageProperty && showLink('/import') && { title: t('nav.import'), description: t('settings.importDescription'), to: scoped('/import') },
@@ -84,7 +83,6 @@ export default function Settings() {
         : section === 'users' ? t('settings.usersScope', { property: propertyName })
           : section === 'roles' ? t('settings.rolesScope', { property: propertyName })
             : t('settings.propertyScope', { property: propertyName })}
-      {hasRole('admin') && (section === 'users' || section === 'roles') && <>{' '}<Link to="/admin/staff" className="font-medium text-telivity-teal underline-offset-2 hover:underline">{t('settings.manageStaffAccess')}</Link></>}
     </p>
     {propertiesLoading ? <p role="status" className="text-sm text-telivity-slate">{t('propertyScope.loading')}</p>
       : propertiesError ? <p role="alert" className="text-sm text-telivity-slate">{t('propertyScope.loadFailed')}</p>

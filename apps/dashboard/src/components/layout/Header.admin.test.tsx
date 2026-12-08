@@ -10,12 +10,9 @@ vi.mock('../search/CommandPalette', () => ({ default: () => null, useCommandPale
 vi.mock('../notifications/NotificationBell', () => ({ default: () => null }));
 vi.mock('../help/HelpPanel', () => ({ default: () => null }));
 describe('Administration entry', () => {
-  it('is absent for staff', () => {
-    auth.admin = false; renderWithProviders(<Header onMenuClick={() => {}} />);
+  it.each([true, false])('omits the Administration shortcut (administrator: %s)', admin => {
+    auth.admin = admin;
+    renderWithProviders(<Header onMenuClick={() => {}} />);
     expect(screen.queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
-  });
-  it('opens the separate workspace for administrators', () => {
-    auth.admin = true; renderWithProviders(<Header onMenuClick={() => {}} />);
-    expect(screen.getByRole('link', { name: 'Administration' })).toHaveAttribute('href', '/admin/staff');
   });
 });

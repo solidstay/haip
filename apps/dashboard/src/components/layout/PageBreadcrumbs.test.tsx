@@ -40,6 +40,10 @@ describe('contextual breadcrumbs', () => {
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('SettingsBooking engine');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings?propertyId=property-a');
   });
+  it('links local property accounts to their actual parent', () => {
+    open('/settings/users?propertyId=portfolio');
+    expect(screen.getByRole('link', { name: 'Staff access' })).toHaveAttribute('href', '/admin/staff?propertyId=portfolio');
+  });
   it('links Roles back to the Settings hub without losing portfolio scope', () => {
     open('/settings/roles?propertyId=portfolio');
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('SettingsRoles');

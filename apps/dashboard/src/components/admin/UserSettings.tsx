@@ -1,6 +1,5 @@
-import { Link } from 'react-router-dom';
 import { useState } from 'react';
-import { UserPlus, ShieldCheck, Ban } from 'lucide-react';
+import { ShieldCheck, Ban } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Modal from '../ui/Modal';
 import {
@@ -13,7 +12,7 @@ import {
 
 export default function UserSettings({ propertyId }: { propertyId: string }) {
   const { t } = useTranslation();
-  const { data: users = [], isLoading } = useUsers(propertyId);
+  const { data: users = [], isLoading, isError } = useUsers(propertyId);
   const { data: roles = [] } = useRoles(propertyId);
   const { disable, assignRoles } = useUserMutations(propertyId);
 
@@ -23,9 +22,6 @@ export default function UserSettings({ propertyId }: { propertyId: string }) {
     <div className="bg-white rounded-xl shadow-sm overflow-hidden">
       <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-telivity-navy">{t('admin.users')}</h2>
-        <Link to="/admin/staff" className="flex items-center gap-2 bg-telivity-teal text-white rounded-lg px-3 py-1.5 text-sm font-semibold">
-          <UserPlus size={15} /> Invite staff
-        </Link>
       </div>
 
       <table className="w-full">
@@ -59,7 +55,7 @@ export default function UserSettings({ propertyId }: { propertyId: string }) {
                 </div>
               </td>
               <td className="px-4 py-3 text-right whitespace-nowrap">
-                {u.staffProvisioning ? <Link to="/admin/staff" className="text-sm font-medium text-telivity-teal">Manage access</Link> : <>
+                {u.staffProvisioning ? <span className="text-xs text-telivity-slate">{t('settings.managedStaffAccount', { defaultValue: 'Managed in Staff access' })}</span> : <>
                 <button onClick={() => setEditUser(u)} title={t('admin.editRoles')} className="inline-flex items-center gap-1 text-telivity-teal hover:text-telivity-light-teal text-sm font-medium mr-3">
                   <ShieldCheck size={14} /> {t('admin.roles')}
                 </button>
@@ -72,7 +68,8 @@ export default function UserSettings({ propertyId }: { propertyId: string }) {
               </td>
             </tr>
           ))}
-          {!isLoading && users.length === 0 && (
+          {isError && <tr><td colSpan={5} role="alert" className="p-4 text-sm">{t('settings.accountsLoadFailed', { defaultValue: 'Property accounts could not be loaded.' })}</td></tr>}
+          {!isLoading && !isError && users.length === 0 && (
             <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-telivity-mid-grey">{t('admin.noUsersYet')}</td></tr>
           )}
         </tbody>

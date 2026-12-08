@@ -16,13 +16,12 @@ describe('Settings navigation', () => {
     renderWithProviders(<Settings />);
     expect(screen.getByText(content)).toBeInTheDocument();
   });
-  it('explains the property scope and links administrators to staff access', () => {
+  it('describes which accounts belong to a property', () => {
     scope.id = 'property-a';
     window.history.replaceState({}, '', '/settings/users?propertyId=property-a');
     renderWithProviders(<Settings />);
-    expect(screen.getByRole('heading', { name: 'Property users' })).toBeInTheDocument();
-    expect(screen.getByText(/Manage accounts and role assignments for North House/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Manage staff across properties' })).toHaveAttribute('href', '/admin/staff');
+    expect(screen.getByRole('heading', { name: 'Property accounts' })).toBeInTheDocument();
+    expect(screen.getByText(/accounts whose home property is North House/)).toBeInTheDocument();
   });
   it('has a general Settings home with a direct Roles entry', () => {
     scope.id = 'portfolio';
@@ -30,7 +29,9 @@ describe('Settings navigation', () => {
     renderWithProviders(<Settings />);
     expect(screen.getByRole('heading', { name: 'Settings', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Roles/ })).toHaveAttribute('href', '/settings/roles?propertyId=portfolio');
-    expect(screen.getByRole('link', { name: /Staff access/ })).toHaveAttribute('href', '/admin/staff');
+    expect(screen.getByRole('link', { name: /Staff access/ })).toHaveAttribute('href', '/admin/staff?propertyId=portfolio');
+    expect(screen.getByRole('link', { name: /Admin features/ })).toHaveAttribute('href', '/admin/features?propertyId=portfolio');
+    expect(screen.queryByRole('link', { name: /Properties & photos|Property accounts/ })).not.toBeInTheDocument();
   });
   it('lets portfolio admins choose where to manage roles without changing the global scope', async () => {
     scope.id = 'portfolio';
